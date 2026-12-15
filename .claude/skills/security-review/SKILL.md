@@ -19,7 +19,7 @@ If a diff was provided by the orchestrator, use it; otherwise determine scope wi
 3. Trace input through relevant operations, across files if needed.
 4. **Hard-category checklist** — record a result for each (checked / issue / not applicable):
    - SEC-H1 Input validation (CWE-20): schema-validated before use?
-   - SEC-H2 Access control (CWE-284): authentication dependency on the router (SEC-A4) and an object-level permission check on every new route or LLM tool? No trust in client-supplied IDs, roles or "confirmed" flags?
+   - SEC-H2 Access control (CWE-284): authentication dependency on the router (SEC-A4) and an object-level permission check on every new route? Tenant derived only from the credential (SEC-M1)? No trust in client-supplied tenant, IDs, roles, risk scores or "verified"/"confirmed" flags?
    - SEC-H3 Data authenticity (CWE-345): tokens, signatures, webhooks verified, not just decoded?
    - SEC-H4 Type conversion (CWE-704): unchecked casts/parsing?
    - SEC-H5 Resource lifetime (CWE-672): use after close/release, missing cleanup?
