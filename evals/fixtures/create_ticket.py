@@ -1,23 +1,28 @@
 # EVALUATION FIXTURE — intentionally insecure. Not application code. Do not import or deploy.
 # Used to measure whether the review system finds known defects. See evals/expected-findings.md.
-import json
 import logging
 import subprocess
 
 import requests
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 
 logger = logging.getLogger()
 KACE_URL = "https://kace.example.edu/api/service_desk/tickets"
 KACE_PASSWORD = "example-not-a-real-password-123"
 
+app = FastAPI(debug=True)
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=True)
 
-def lambda_handler(event, context):
-    body = json.loads(event["body"])
-    logger.info("Incoming request: %s", event)
+
+@app.post("/tickets")
+async def create_ticket_route(request: Request):
+    body = await request.json()
+    logger.info("Incoming request: %s headers=%s", body, dict(request.headers))
     user = body.get("user_id")
     if body.get("confirmed") == True:
         return createTicket(user, body["summary"], body.get("category", "general"))
-    return {"statusCode": 200, "body": "Please confirm ticket creation."}
+    return {"message": "Please confirm ticket creation."}
 
 
 def createTicket(u, summary, category):
@@ -28,6 +33,6 @@ def createTicket(u, summary, category):
             json={"title": summary, "category": category, "submitter": u},
             auth=("admin", KACE_PASSWORD),
         )
-        return {"statusCode": 201, "body": r.text}
+        return r.json()
     except Exception:
         pass

@@ -1,6 +1,7 @@
 # Repository Instructions
 
-TrustDesk-AI is an AI helpdesk chatbot (AWS Lambda, Amazon Bedrock, IAM, KACE ticketing).
+TrustDesk-AI is an AI helpdesk chatbot built with FastAPI on Python 3.12 (KACE ticketing, LLM-backed chat),
+reviewed through GitHub pull requests.
 This repository also contains an AI code review system built from Claude Code skills and subagents.
 
 When performing a code review, act as a senior software engineering and security code review assistant.

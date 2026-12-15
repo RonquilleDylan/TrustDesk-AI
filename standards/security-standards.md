@@ -29,34 +29,42 @@ Business logic and file handling are also rarely discussed in reviews [R17.3]; g
 - SEC-A1: Enforce least privilege.
 - SEC-A2: Validate authorization on protected operations (e.g. ticket creation, ticket lookup).
 - SEC-A3: Never trust client-provided authorization claims (user IDs, roles, "confirmed" flags) without server-side verification.
-- SEC-A4: Every API route declares its authentication and authorization dependency explicitly (e.g. a FastAPI `Depends(...)` on the router or route); unauthenticated routes are listed and justified. (derived)
+- SEC-A4: Authentication is applied at router level (`APIRouter(dependencies=[Depends(...)])`) so new routes inherit it; per-route authorization checks (`Security(...)` scopes or an explicit permission dependency) cover object-level access. Unauthenticated routes are listed and justified. (derived)
 
 ## Input Validation (ASVS V1, V2, V4)
-- SEC-I1: Validate all external inputs (HTTP requests, Lambda events, Bedrock action-group parameters, KACE responses).
+- SEC-I1: Validate all external inputs (request bodies, query and path parameters, headers, LLM tool-call arguments, KACE responses).
 - SEC-I2: Reject malformed requests with a consistent error.
 - SEC-I3: Prevent injection vulnerabilities (SQL, command, template, prompt injection into tool calls).
-- SEC-I4: Use declared schemas (e.g. Pydantic models) with types, lengths and allowed values instead of ad-hoc dict access. (derived)
+- SEC-I4: Route inputs are declared Pydantic models with types, length limits and allowed values; never read `await request.json()` and index into the dict. (derived)
 
 ## Secrets Management (ASVS V13)
 - SEC-S1: Never hardcode API keys or passwords.
 - SEC-S2: Use approved secret management services (AWS Secrets Manager / SSM Parameter Store SecureString).
 - SEC-S3: Never log credentials or access tokens.
 
-## Secure configuration (ASVS V13) 
+## Secure configuration (ASVS V13)
 - SEC-C1: Every security-relevant setting (CORS, TLS, debug mode, auth on/off, rate limits, cookie flags) has a documented secure default; insecure values need an explicit, reviewed override [R18.11].
 - SEC-C2: Use the framework's and interpreter's security features; the approved configuration is recorded rather than left to defaults [R18.8].
 
-## AWS Security
-- SEC-W1: Avoid unnecessary wildcard IAM permissions (`Action: "*"`, `Resource: "*"`).
+## Cloud and Infrastructure
+- SEC-W1: Avoid unnecessary wildcard cloud permissions (e.g. IAM `Action: "*"`, `Resource: "*"`); the app's service account gets only what it uses.
 - SEC-W2: Encrypt sensitive data at rest and in transit (ASVS V11, V12).
-- SEC-W3: Validate Lambda invocation payloads.
-- SEC-W4: Protect sensitive information in CloudWatch logs.
+- SEC-W3: Validate payloads from webhooks, queues and background jobs as strictly as HTTP requests.
+- SEC-W4: Protect sensitive information in application logs and log aggregation services.
 - SEC-W5: Infrastructure and configuration are stored as code with least-privilege access to the repository and environments [R18.3].
 
-## Bedrock / LLM Security
-- SEC-L1: Treat model output as untrusted input before it reaches an action group or KACE.
-- SEC-L2: Action groups must enforce their own authorization and validation; do not rely on the prompt.
+## LLM / Chatbot Security
+- SEC-L1: Treat model output as untrusted input before it reaches a tool call, a database or KACE.
+- SEC-L2: Tools the model can call (e.g. create ticket) enforce their own authorization and validation for the end user; do not rely on the prompt.
 - SEC-L3: Do not place secrets or other users' data in prompts.
+
+## FastAPI-specific (ASVS V4, V13, V14) (derived)
+- SEC-F1: Every route declares a `response_model` (or return type) that lists exactly the fields to expose; never return ORM objects, raw dicts or upstream responses (e.g. KACE JSON) directly.
+- SEC-F2: CORS lists explicit origins; never `allow_origins=["*"]` together with `allow_credentials=True`.
+- SEC-F3: `FastAPI(debug=...)` is off in production; interactive docs (`/docs`, `/redoc`, `/openapi.json`) are disabled or behind authentication in production.
+- SEC-F4: Authentication, ticket-creation and chatbot endpoints are rate-limited, and request body size is bounded.
+- SEC-F5: Behind a proxy, configure trusted hosts and forwarded headers explicitly (`TrustedHostMiddleware`, uvicorn `--forwarded-allow-ips`); never trust `X-Forwarded-For` from arbitrary clients.
+- SEC-F6: Do not log raw request headers or bodies; they carry `Authorization` tokens, cookies and personal data (SEC-S3, SEC-P2).
 
 ## Data Privacy (ASVS V14)
 - SEC-P1: Minimize collection and logging of student/staff personal data (names, emails, IDs, FERPA-covered data).

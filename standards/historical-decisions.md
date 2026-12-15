@@ -49,7 +49,7 @@ Reason:
 Prevent accidental or unauthorized ticket creation.
 
 Approved implementation:
-To be filled in with the ticket creation Lambda once it exists in this repository.
+To be filled in with the ticket creation route/service once it exists in this repository.
 
 Review requirements:
 - Confirmation must be verified server-side.

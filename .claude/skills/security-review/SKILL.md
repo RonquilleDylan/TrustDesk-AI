@@ -1,6 +1,6 @@
 ---
 name: security-review
-description: Review source code changes for security vulnerabilities and organization security violations (hard CWE categories, OWASP ASVS, secrets, IAM, input validation, injection, logging, Bedrock/KACE trust boundaries, AI-generated code risks).
+description: Review source code changes for security vulnerabilities and organization security violations (hard CWE categories, OWASP ASVS, FastAPI configuration, secrets, input validation, injection, logging, LLM/KACE trust boundaries, AI-generated code risks).
 ---
 
 # Security Review
@@ -14,12 +14,12 @@ If a diff was provided by the orchestrator, use it; otherwise determine scope wi
 (`git diff`, `git diff main...HEAD`, `git status`).
 
 ## Review Procedure
-1. Identify the application's trust boundaries (client → API/Lambda, API → Bedrock, Bedrock action group → service, service → KACE).
-2. Identify external input sources (request bodies, query params, headers, model output, KACE responses, environment).
+1. Identify the application's trust boundaries (client → FastAPI route, route → service, service → LLM provider, LLM tool call → service, service → KACE).
+2. Identify external input sources (request bodies, path/query params, headers, cookies, uploaded files, model output, KACE responses, environment).
 3. Trace input through relevant operations, across files if needed.
 4. **Hard-category checklist** — record a result for each (checked / issue / not applicable):
    - SEC-H1 Input validation (CWE-20): schema-validated before use?
-   - SEC-H2 Access control (CWE-284): server-side authorization on every new route/handler/action? No trust in client-supplied IDs, roles or "confirmed" flags?
+   - SEC-H2 Access control (CWE-284): authentication dependency on the router (SEC-A4) and an object-level permission check on every new route or LLM tool? No trust in client-supplied IDs, roles or "confirmed" flags?
    - SEC-H3 Data authenticity (CWE-345): tokens, signatures, webhooks verified, not just decoded?
    - SEC-H4 Type conversion (CWE-704): unchecked casts/parsing?
    - SEC-H5 Resource lifetime (CWE-672): use after close/release, missing cleanup?
@@ -27,7 +27,7 @@ If a diff was provided by the orchestrator, use it; otherwise determine scope wi
 5. Evaluate secrets management (SEC-S*): hardcoded keys, tokens, passwords, connection strings.
 6. Evaluate injection risks (SEC-I3, SEC-L1): SQL, shell, `eval`/`exec`, unsafe deserialization, prompt injection reaching tools.
 7. Evaluate logging, errors and data exposure (SEC-S3, SEC-W4, SEC-P*, SEC-E*).
-8. Evaluate secure configuration defaults (SEC-C*) and infrastructure permissions (SEC-W1, SEC-W5).
+8. Evaluate FastAPI app configuration (SEC-F1..F6: response models, CORS, debug and docs exposure, rate limits, proxy headers, header logging), secure defaults (SEC-C*) and infrastructure permissions (SEC-W1, SEC-W5).
 9. Evaluate dependencies (SEC-D*): for every **new** dependency, check it is necessary, correctly named, pinned, and appears in `pip-audit` output if supplied (AIGEN-11).
 10. If AI-generated: apply AIGEN-6..13 — especially invented or misused library APIs, look-alike packages, and generated security primitives (crypto, auth, sanitization) instead of standard components.
 11. Validate every finding against the source code: re-open the file and confirm the line numbers and quoted evidence.

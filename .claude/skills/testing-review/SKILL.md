@@ -15,7 +15,7 @@ If the orchestrator supplied pytest results or coverage output, use them as evid
 2. For each behavior, find the test(s) that exercise it; record "none found" explicitly.
 3. Check validation edge cases: missing, malformed, oversized, wrong-type input (TEST-2).
 4. Check negative tests for security-relevant behavior (TEST-3).
-5. Check that external services are mocked and no credentials are needed (TEST-4).
+5. Check that external services are replaced via `app.dependency_overrides` and no credentials are needed (TEST-4), and that protected routes have 401/403 tests (TEST-11).
 6. For bug fixes, check for a regression test (TEST-5).
 7. Check determinism (TEST-6).
 8. Check the PR names the tests covering each change (TEST-7).

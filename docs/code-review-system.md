@@ -98,7 +98,7 @@ Author opens PR (template: rationale, tests, risk tier, AI disclosure)       PRO
 ```
 /code-review
 /code-review Review the changes between main and HEAD.
-/code-review Review only src/handlers/create_ticket.py
+/code-review Review only app/routers/tickets.py
 /code-review re-review since a1b2c3d
 /security-review
 /historical-review

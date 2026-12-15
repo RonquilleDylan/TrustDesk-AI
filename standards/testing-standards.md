@@ -7,9 +7,10 @@ Status: PROPOSED
 - TEST-1: Every new or changed behavior has at least one automated test (pytest); production changes come with tests [R21.3].
 - TEST-2: Input validation has tests for malformed, missing, oversized and wrong-type fields.
 - TEST-3: Security-relevant behavior (authorization, confirmation before ticket creation) has negative tests — the request that must be refused is tested.
-- TEST-4: External services (KACE, Bedrock, AWS) are mocked; tests never require production credentials.
+- TEST-4: Tests use FastAPI's `TestClient` (or `httpx.AsyncClient` with `ASGITransport`) and replace external services (KACE, LLM provider, databases) with `app.dependency_overrides`; tests never require production credentials.
 - TEST-5: Bug fixes include a regression test that fails without the fix.
 - TEST-6: Tests are deterministic (no reliance on wall-clock time, network or ordering).
+- TEST-11: Every protected route has a test that an unauthenticated request gets 401 and a user without permission gets 403 (SEC-A2, SEC-A4). (derived)
 
 ## Tests in review
 - TEST-7: The PR description names the tests that cover each change, so reviewers can move between test and code [R22.1 derived].

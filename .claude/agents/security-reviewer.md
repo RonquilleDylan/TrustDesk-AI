@@ -1,6 +1,6 @@
 ---
 name: security-reviewer
-description: Specialist for application and cloud (AWS Lambda, IAM, Bedrock, KACE) security code reviews. Use during /code-review or when asked for a security review.
+description: Specialist for FastAPI application, LLM chatbot, KACE integration and cloud security code reviews. Use during /code-review or when asked for a security review.
 tools: Read, Grep, Glob
 skills:
   - security-review

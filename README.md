@@ -1,6 +1,6 @@
 # TrustDesk-AI
 
-AI helpdesk chatbot (AWS Lambda, Amazon Bedrock, IAM, KACE ticketing), with a built-in
+AI helpdesk chatbot (FastAPI, Python 3.12, KACE ticketing), with a built-in
 AI code review agent.
 
 ## AI code review

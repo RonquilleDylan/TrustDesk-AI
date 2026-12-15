@@ -23,7 +23,7 @@ it rests only on a PROPOSED rule.
 | ai-review-policy.md | How the AI reviewer behaves and is measured | AIREV- | PROPOSED |
 | security-standards.md | Hard CWE categories, ASVS targets, AuthN/Z, input, secrets, config, AWS, LLM, privacy, logging, dependencies | SEC- | PROPOSED |
 | coding-conventions.md | Tool-enforced style, naming, readability, quality, error handling, config | CONV- | PROPOSED |
-| architecture.md | Lambda/Bedrock/KACE design patterns | ARCH- | PROPOSED |
+| architecture.md | FastAPI structure, reliability, async correctness | ARCH- | PROPOSED |
 | testing-standards.md | Test coverage, test review, mutation testing | TEST- | PROPOSED |
 | historical-decisions.md | ADR rules and approved decisions | ADR-R, ADR- | No approved ADRs yet |
 

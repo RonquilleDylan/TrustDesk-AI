@@ -32,8 +32,9 @@ Every PR is assigned a tier by the author and confirmed by `/code-review` (Stage
 - Authentication, session and token handling; authorization / permission checks
 - Verification gateway and audit logging modules [R19.1]
 - Ticket creation (KACE) and any action that creates or changes records for a user
-- Bedrock / LLM action groups and anything that executes model output
-- IAM policies and infrastructure-as-code; secrets and configuration loading
+- LLM tool calls and anything that executes or stores model output
+- App setup: middleware, CORS, exception handlers, settings and secrets loading, `main.py`/app factory
+- Infrastructure-as-code and cloud permissions
 - Dependency manifests (`pyproject.toml`, `requirements*.txt`, lockfiles)
 
 ## During review (reviewer)

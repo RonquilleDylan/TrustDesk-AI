@@ -1,19 +1,24 @@
 [project]
 name = "trustdesk-ai"
 version = "0.1.0"
-description = "AI helpdesk chatbot (AWS Lambda, Bedrock, KACE) with an AI code review system"
-requires-python = ">=3.11"
+description = "AI helpdesk chatbot (FastAPI, KACE) with an AI code review system"
+requires-python = ">=3.12"
 
 [tool.ruff]
 line-length = 100
-target-version = "py311"
+target-version = "py312"
 extend-exclude = ["evals/fixtures"]
 
 [tool.ruff.lint]
 # E/F: pycodestyle/pyflakes, N: pep8-naming (CONV-N*), B: bugbear, S: bandit rules,
 # BLE: blind except (CONV-E1), T20: print (CONV-E2), SIM: simplifications, UP: pyupgrade
 # D1: docstrings on public modules/classes/functions (CONV-Q4)
-select = ["E", "F", "N", "B", "S", "BLE", "T20", "SIM", "UP", "I", "D1"]
+# ASYNC: blocking calls in async functions (ARCH-11), FAST: FastAPI-specific rules
+select = ["E", "F", "N", "B", "S", "BLE", "T20", "SIM", "UP", "I", "D1", "ASYNC", "FAST"]
+
+[tool.ruff.lint.flake8-bugbear]
+# FastAPI's Depends()/Query()/Body() defaults are intentional
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "fastapi.Body", "fastapi.Path", "fastapi.Header", "fastapi.Security"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
