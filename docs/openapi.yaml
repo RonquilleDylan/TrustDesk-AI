@@ -1,0 +1,524 @@
+openapi: 3.1.0
+info:
+  title: TrustDesk AI API
+  version: 0.1.0-draft
+  description: |
+    PROPOSED internal contract (planning baseline). Not an implemented API and not a vendor endpoint claim.
+    All tenant and actor authorization is enforced server-side. Client-supplied tenant, actor, or
+    allowed-method fields are never trusted. AI-derived signals may raise risk or require step-up;
+    they never produce an authorization grant.
+servers:
+  - url: https://trustdesk.example.internal
+    description: Lab placeholder
+security:
+  - serviceToken: []
+tags:
+  - name: users
+  - name: verifications
+  - name: authorizations
+  - name: operations
+  - name: events
+  - name: audit
+  - name: health
+
+paths:
+  /v1/health:
+    get:
+      tags: [health]
+      summary: Liveness and dependency health
+      security: []
+      operationId: getHealth
+      responses:
+        "200":
+          description: Healthy
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Health" }
+
+  /v1/integrations/{adapter}/events:
+    post:
+      tags: [events]
+      summary: Ingest a ticket or call event from an ITSM or telephony adapter
+      description: |
+        Authentication requires an opaque credential ID, timestamp, and HMAC signature. The server
+        resolves the credential ID to one active integration record containing tenant_id,
+        source_vendor, allowed adapter, and secret_ref; the secret is read through SecretProvider.
+        Tenant and vendor are never selected from the path or request body. The path adapter and
+        body source_vendor are untrusted assertions and must match the credential binding exactly,
+        or the request is rejected with 401. Unknown, disabled, or mismatched credentials are denied.
+        Verify the HMAC over UTF-8 credential ID, newline, timestamp, newline, uppercase HTTP
+        method, newline, raw request target (path and query), newline, and the exact raw body bytes
+        before parsing or normalizing the body. The timestamp is Unix seconds and must be within
+        the configured freshness window. Events are
+        idempotent on (tenant_id, integration_id, external_event_id). Duplicates return 200 with the
+        original result. Ticket status alone is never authorization.
+      operationId: ingestEvent
+      security:
+        - webhookCredentialId: []
+          webhookTimestamp: []
+          webhookSignature: []
+      parameters:
+        - name: adapter
+          in: path
+          required: true
+          schema: { type: string, example: generic_rest }
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NormalizedEvent" }
+      responses:
+        "202": { description: Accepted for processing, content: { application/json: { schema: { $ref: "#/components/schemas/EventReceipt" } } } }
+        "200": { description: "Duplicate; original receipt returned", content: { application/json: { schema: { $ref: "#/components/schemas/EventReceipt" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/Invalid" }
+
+  /v1/users:
+    get:
+      tags: [users]
+      summary: Authorized directory identity lookup
+      description: Directory lookup resolves a claimed identity. It is not proof of identity.
+      operationId: lookupUsers
+      parameters:
+        - { name: query, in: query, required: true, schema: { type: string, minLength: 2 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 25, default: 10 } }
+      responses:
+        "200":
+          description: Matches (minimized fields only)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/DirectoryIdentity" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/users/{id}/methods:
+    get:
+      tags: [users]
+      summary: Eligible enrolled authentication methods for a user
+      operationId: listMethods
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+      responses:
+        "200":
+          description: Methods eligible under current tenant policy
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/AuthMethod" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/verifications:
+    post:
+      tags: [verifications]
+      summary: Create an operation-bound verification session
+      operationId: createVerification
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/VerificationCreate" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Verification" }
+        "409":
+          description: Ticket, employee, or communication session mismatch needing explicit confirmation
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422": { $ref: "#/components/responses/Invalid" }
+
+  /v1/verifications/{id}:
+    get:
+      tags: [verifications]
+      summary: Retrieve verification status
+      operationId: getVerification
+      parameters:
+        - $ref: "#/components/parameters/VerificationId"
+      responses:
+        "200":
+          description: Current state
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Verification" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/verifications/{id}/challenge:
+    post:
+      tags: [verifications]
+      summary: Initiate an authentication challenge
+      description: |
+        Returns a random, short-lived, single-use challenge bound server-side to tenant, user, ticket,
+        operation and verification session. For native mode the body is WebAuthn PublicKeyCredentialRequestOptions.
+      operationId: createChallenge
+      security:
+        - serviceToken: []
+        - verificationPageToken: []
+      parameters:
+        - $ref: "#/components/parameters/VerificationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [method]
+              properties:
+                method: { $ref: "#/components/schemas/MethodType" }
+      responses:
+        "200":
+          description: Challenge issued
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Challenge" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: Session not in a challengeable state, content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+
+  /v1/verifications/{id}/assertion:
+    post:
+      tags: [verifications]
+      summary: Submit native authentication evidence
+      description: |
+        Validates signature, challenge, RP ID, origin, credential ownership, required user verification and
+        authenticator flags using a maintained WebAuthn library. A challenge is consumed on first use,
+        whether the attempt succeeds or fails.
+      operationId: submitAssertion
+      security:
+        - verificationPageToken: []
+      parameters:
+        - $ref: "#/components/parameters/VerificationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AssertionSubmission" }
+      responses:
+        "200":
+          description: Evidence evaluated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Verification" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: "Challenge expired, consumed, or session closed", content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+        "429": { description: Too many attempts }
+
+  /v1/verifications/{id}/cancel:
+    post:
+      tags: [verifications]
+      summary: Cancel a verification session
+      operationId: cancelVerification
+      parameters:
+        - $ref: "#/components/parameters/VerificationId"
+      responses:
+        "200":
+          description: Cancelled
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Verification" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/authorizations:
+    post:
+      tags: [authorizations]
+      summary: Evaluate policy and issue a grant if eligible
+      description: |
+        Deterministic policy decision. Rules override scores. AI signals can only add requirements or
+        deny. A detector-unavailable state is explicit and is never treated as a clean result.
+      operationId: requestAuthorization
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [verification_id, operation_id]
+              properties:
+                verification_id: { type: string }
+                operation_id: { type: string }
+      responses:
+        "200":
+          description: Decision (granted, blocked, or awaiting approval)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthorizationDecision" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/operations/{id}/execute:
+    post:
+      tags: [operations]
+      summary: Execute an approved operation through the restricted gateway
+      description: |
+        The gateway re-checks policy, grant freshness, and target state, consumes the grant atomically,
+        then executes with a least-privilege service account. Ambiguous downstream failures are
+        reconciled, never blindly retried. An operation or grant_id that is unknown, belongs to another
+        tenant, or belongs to another operation returns the same 404; 403 is used only after the
+        operation and grant are found in the caller's tenant.
+      operationId: executeOperation
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [grant_id]
+              properties:
+                grant_id: { type: string }
+      responses:
+        "200":
+          description: Outcome
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OperationResult" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: "Grant consumed, expired, or request changed", content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+
+  /v1/audit/events:
+    get:
+      tags: [audit]
+      summary: Scoped audit retrieval
+      operationId: listAuditEvents
+      parameters:
+        - { name: correlation_id, in: query, schema: { type: string } }
+        - { name: ticket_id, in: query, schema: { type: string } }
+        - { name: since, in: query, schema: { type: string, format: date-time } }
+        - { name: cursor, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        "200":
+          description: Page of audit events
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/AuditEvent" }
+                  next_cursor: { type: [string, "null"] }
+
+components:
+  securitySchemes:
+    serviceToken:
+      type: http
+      scheme: bearer
+      description: Agent or adapter credential. Tenant and role are resolved server-side from the token.
+    webhookSignature:
+      type: apiKey
+      in: header
+      name: X-TrustDesk-Signature
+      description: HMAC-SHA256 hex digest of the canonical message described on the webhook operation.
+    webhookCredentialId:
+      type: apiKey
+      in: header
+      name: X-TrustDesk-Credential-Id
+      description: Opaque, non-secret ID resolving to one active tenant/vendor/adapter integration and its secret_ref.
+    webhookTimestamp:
+      type: apiKey
+      in: header
+      name: X-TrustDesk-Timestamp
+      description: Unix timestamp in seconds; included in the HMAC and checked against the freshness window.
+    verificationPageToken:
+      type: http
+      scheme: bearer
+      description: Short-lived, single-session token scoped to one verification session. Grants no other access.
+
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: { type: string, minLength: 8, maxLength: 128 }
+    UserId:
+      name: id
+      in: path
+      required: true
+      description: Immutable directory object ID.
+      schema: { type: string }
+    VerificationId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string }
+
+  responses:
+    Unauthorized: { description: Missing or invalid credentials, content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+    Forbidden: { description: Authenticated but not permitted, content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+    NotFound: { description: "Not found within caller's tenant. Unknown IDs and IDs owned by another tenant return this same response, with no detail that distinguishes them.", content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+    Invalid: { description: Validation failed, content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+
+  schemas:
+    Problem:
+      type: object
+      required: [type, title, status]
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        correlation_id: { type: string }
+
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [ok, degraded, down] }
+        components:
+          type: object
+          additionalProperties: { type: string, enum: [ok, degraded, down, mocked] }
+
+    OperationType:
+      type: string
+      enum: [general_support, password_reset, account_unlock, mfa_reset, privileged_recovery, sensitive_disclosure]
+
+    MethodType:
+      type: string
+      enum: [webauthn, federated_oidc]
+
+    NormalizedEvent:
+      type: object
+      required: [external_event_id, source_vendor, event_type, occurred_at]
+      properties:
+        external_event_id: { type: string }
+        source_vendor:
+          type: string
+          description: Untrusted assertion; must match the source_vendor bound to X-TrustDesk-Credential-Id or the request is rejected.
+        event_type: { type: string, enum: [ticket_created, ticket_updated, call_started, call_ended] }
+        occurred_at: { type: string, format: date-time }
+        ticket_id: { type: string }
+        communication_session: { type: string }
+        claimed_employee_id: { type: string, description: Claimed only; resolved and validated server-side. }
+        assigned_agent_id: { type: string }
+        requested_operation: { $ref: "#/components/schemas/OperationType" }
+        schema_version: { type: string, default: "1" }
+
+    EventReceipt:
+      type: object
+      required: [receipt_id, status]
+      properties:
+        receipt_id: { type: string }
+        status: { type: string, enum: [accepted, duplicate, rejected] }
+
+    DirectoryIdentity:
+      type: object
+      required: [directory_id, display_name]
+      properties:
+        directory_id: { type: string, description: Immutable directory object ID. }
+        display_name: { type: string }
+        employee_id: { type: string }
+        enrolled: { type: boolean }
+
+    AuthMethod:
+      type: object
+      required: [method, credential_label]
+      properties:
+        method: { $ref: "#/components/schemas/MethodType" }
+        credential_label: { type: string }
+        device_bound: { type: [boolean, "null"], description: Null when unknown. }
+
+    VerificationCreate:
+      type: object
+      description: Normalized request. The server resolves tenant, actor, and allowed methods itself.
+      required: [ticket_id, employee_id, operation]
+      properties:
+        ticket_id: { type: string, example: "104829" }
+        employee_id: { type: string, example: "EMP-1024" }
+        operation: { $ref: "#/components/schemas/OperationType" }
+        communication_session: { type: string, example: "CALL-2081" }
+
+    Verification:
+      type: object
+      required: [verification_id, status, expires_in, authorization]
+      properties:
+        verification_id: { type: string }
+        status: { type: string, enum: [created, pending, verified, failed, expired, cancelled] }
+        expires_in: { type: integer, description: Seconds remaining. }
+        available_methods:
+          type: array
+          items: { $ref: "#/components/schemas/MethodType" }
+        authorization: { type: string, enum: [blocked, eligible, granted] }
+        verification_url: { type: string, format: uri, description: Present when a challenge is user-facing. }
+        risk_state: { $ref: "#/components/schemas/RiskState" }
+
+    RiskState:
+      type: object
+      description: Explicit states. "unavailable" and "uncertain" are never equivalent to "clean".
+      properties:
+        media: { type: string, enum: [clean_signal, suspicious, uncertain, unavailable] }
+        social_engineering: { type: string, enum: [none_observed, observed, uncertain, unavailable] }
+        requires_step_up: { type: boolean }
+
+    Challenge:
+      type: object
+      required: [challenge_id, method, expires_at]
+      properties:
+        challenge_id: { type: string }
+        method: { $ref: "#/components/schemas/MethodType" }
+        expires_at: { type: string, format: date-time }
+        public_key_options: { type: object, description: WebAuthn request options when method is webauthn. }
+
+    AssertionSubmission:
+      type: object
+      required: [challenge_id, credential]
+      properties:
+        challenge_id: { type: string }
+        credential: { type: object, description: WebAuthn PublicKeyCredential JSON. }
+
+    AuthorizationDecision:
+      type: object
+      required: [decision, reasons]
+      properties:
+        decision: { type: string, enum: [granted, blocked, awaiting_approval, denied] }
+        grant_id: { type: string, description: Present only when granted. Single-use. }
+        expires_at: { type: string, format: date-time }
+        reasons:
+          type: array
+          items: { type: string }
+        required_approvals:
+          type: array
+          items: { type: string }
+
+    OperationResult:
+      type: object
+      required: [operation_id, status]
+      properties:
+        operation_id: { type: string }
+        status: { type: string, enum: [executing, succeeded, failed, needs_reconciliation] }
+        detail: { type: string }
+
+    AuditEvent:
+      type: object
+      required: [event_id, occurred_at, event_type, correlation_id]
+      properties:
+        event_id: { type: string }
+        occurred_at: { type: string, format: date-time }
+        event_type: { type: string }
+        correlation_id: { type: string }
+        actor: { type: string }
+        target: { type: string }
+        outcome: { type: string }
+        prev_hash: { type: string }
+        hash: { type: string }
