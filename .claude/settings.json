@@ -1,0 +1,39 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git show:*)",
+      "Bash(git blame:*)",
+      "Bash(git rev-parse:*)",
+      "Bash(git ls-files:*)",
+      "Write(reports/**)",
+      "Edit(reports/**)"
+    ],
+    "ask": [
+      "Bash(scripts/run_static_analysis.sh:*)",
+      "Bash(bash scripts/run_static_analysis.sh:*)",
+      "Bash(bandit:*)",
+      "Bash(ruff:*)",
+      "Bash(semgrep:*)",
+      "Bash(gitleaks:*)",
+      "Bash(pip-audit:*)",
+      "Bash(checkov:*)",
+      "Bash(pytest:*)",
+      "Bash(pip install:*)",
+      "Bash(git push:*)",
+      "Bash(git commit:*)"
+    ],
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Read(**/*.pem)",
+      "Read(**/credentials)",
+      "Bash(git push --force:*)",
+      "Bash(git merge:*)",
+      "Bash(curl:*)",
+      "Bash(wget:*)"
+    ]
+  }
+}

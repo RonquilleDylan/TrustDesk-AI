@@ -1,0 +1,9 @@
+# Static analysis / test tooling for the code review system.
+# Install in an isolated virtualenv:  pip install -r requirements-review.txt
+bandit>=1.7
+ruff>=0.6
+pip-audit>=2.7
+pytest>=8.0
+checkov>=3.0
+semgrep>=1.80
+# Gitleaks is a Go binary: https://github.com/gitleaks/gitleaks#installing

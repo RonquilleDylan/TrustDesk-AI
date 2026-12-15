@@ -1,0 +1,48 @@
+# INACTIVE EXAMPLE — copy to .github/workflows/code-review.yml only after the local workflow
+# has been validated and approved. Requires an ANTHROPIC_API_KEY repository secret.
+# The job can comment on the PR but cannot push, approve or merge.
+name: AI code review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  static-analysis:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-review.txt
+      - run: scripts/run_static_analysis.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tool-output
+          path: reports/tool-output/
+
+  ai-review:
+    needs: static-analysis
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: tool-output
+          path: reports/tool-output/
+      - uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          prompt: |
+            /code-review Review the changes between origin/${{ github.base_ref }} and HEAD.
+            Static analysis output is in reports/tool-output/.
+            Post the consolidated report as a single PR comment. Do not approve or merge.
