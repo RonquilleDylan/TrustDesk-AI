@@ -1,6 +1,6 @@
 ---
 name: security-reviewer
-description: Specialist for FastAPI application, LLM chatbot, KACE integration and cloud security code reviews. Use during /code-review or when asked for a security review.
+description: Specialist for security reviews of the TrustDesk identity verification platform (tenant isolation, passkeys, deny-by-default grants, audit chain, webhooks, AI signals, FastAPI, database roles, CI). Use during /code-review or when asked for a security review.
 tools: Read, Grep, Glob
 skills:
   - security-review

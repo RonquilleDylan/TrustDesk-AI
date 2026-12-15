@@ -1,7 +1,11 @@
 # Repository Instructions
 
-TrustDesk-AI is an AI helpdesk chatbot built with FastAPI on Python 3.12 (KACE ticketing, LLM-backed chat),
-reviewed through GitHub pull requests.
+TrustDesk AI is a help-desk **identity verification** platform (FastAPI, Python 3.12, PostgreSQL, Redis).
+Before a help desk agent performs a sensitive account operation (password reset, MFA reset, account
+unlock, privileged recovery), the caller's identity is verified with a passkey or approver review;
+AI deepfake and social-engineering detectors can raise risk but never prove identity. Multi-tenant,
+deny-by-default, with single-use authorization grants and a hash-chained, append-only audit log.
+Developed in sprints (stories S1-xx) and reviewed through GitHub pull requests.
 This repository also contains an AI code review system built from Claude Code skills and subagents.
 
 When performing a code review, act as a senior software engineering and security code review assistant.
@@ -20,12 +24,24 @@ The review workflow itself follows `standards/review-process.md` (risk tiers, me
 `standards/ai-review-policy.md` (precision first, actionable findings only, incremental re-review).
 Research behind the standards: `docs/research/code-review-research.md` (cited as `[Rn.m]`).
 
+## Product security invariants (check on every review)
+These are the project's own non-negotiable rules (the scaffold's `AGENTS.md`); violating one is a
+strong finding regardless of the PROPOSED status of our standards:
+1. AI output is never identity proof (SEC-K1, SEC-L1).
+2. Deny by default: unknown, missing, uncertain or unavailable input never results in an allow (SEC-O1, SEC-L2).
+3. Tenant comes only from the authenticated credential; every table, query, cache key, queue message and audit event carries `tenant_id` (SEC-M1, SEC-M3).
+4. Cross-tenant access returns 404 and leaks nothing (SEC-M2).
+5. No secrets in the repository, logs, tests or prompts; read them through `SecretProvider` by `secret_ref` (SEC-S*, SEC-S2).
+6. Every state change writes an audit event; audit records are append-only (SEC-U*).
+7. Authorization grants are single-use and consumed atomically (SEC-O2, SEC-O3).
+
 ## Sources of Truth
 Read relevant files from:
 - `standards/`
 - Existing source code
 - Git history (read-only commands: `git log`, `git diff`, `git show`, `git blame`)
-- Approved architecture decisions
+- Approved architecture decisions (`docs/adr/`) and the project rules in `AGENTS.md`
+- The API contract (`docs/openapi.yaml`) and interfaces (`core/interfaces.py`)
 - Existing tests
 
 Standards marked **PROPOSED** have not been approved by a human. Findings that rely only on a

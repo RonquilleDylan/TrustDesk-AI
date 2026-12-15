@@ -21,11 +21,11 @@ it rests only on a PROPOSED rule.
 | review-process.md | Risk tiers, PR size, author context, approvals, merge rules, metrics | PROC- | PROPOSED |
 | ai-generated-code.md | Accountability, security checks, dependencies and tests for AI-written code | AIGEN- | PROPOSED |
 | ai-review-policy.md | How the AI reviewer behaves and is measured | AIREV- | PROPOSED |
-| security-standards.md | Hard CWE categories, ASVS targets, AuthN/Z, input, secrets, config, AWS, LLM, privacy, logging, dependencies | SEC- | PROPOSED |
+| security-standards.md | Hard CWE categories, ASVS targets, tenant isolation, passkeys, grants, audit chain, webhooks, AI signals, FastAPI, secrets, privacy, dependencies | SEC- | PROPOSED |
 | coding-conventions.md | Tool-enforced style, naming, readability, quality, error handling, config | CONV- | PROPOSED |
-| architecture.md | FastAPI structure, reliability, async correctness | ARCH- | PROPOSED |
+| architecture.md | FastAPI structure, interfaces and contracts, transactions, state machines, execution model | ARCH- | PROPOSED |
 | testing-standards.md | Test coverage, test review, mutation testing | TEST- | PROPOSED |
-| historical-decisions.md | ADR rules and approved decisions | ADR-R, ADR- | No approved ADRs yet |
+| historical-decisions.md | ADR rules; points to the project ADR register in `docs/adr/` | ADR-R | No approved ADRs yet |
 
 ## Open decisions for the team
 Listed at the end of `review-process.md`: reviewer count, review size, test-first review,

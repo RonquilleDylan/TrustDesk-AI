@@ -18,6 +18,7 @@ If the orchestrator supplied pytest results or coverage output, use them as evid
 5. Check that external services are replaced via `app.dependency_overrides` and no credentials are needed (TEST-4), and that protected routes have 401/403 tests (TEST-11).
 6. For bug fixes, check for a regression test (TEST-5).
 7. Check determinism (TEST-6).
+7a. For security-critical changes, check the invariant tests: contract tests for every implementation (TEST-12), cross-tenant 404 tests (TEST-13), concurrency tests for grants and audit appends (TEST-14), exhaustive deny-by-default policy tests (TEST-15), deliberate-break checks for database invariants (TEST-16), and audit-tamper tests (TEST-17).
 8. Check the PR names the tests covering each change (TEST-7).
 9. Check each test can actually fail (TEST-10): real assertions, code under test not mocked away,
    expected values not copied from the implementation. Apply strictly to AI-generated tests (AIGEN-14).
