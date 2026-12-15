@@ -100,6 +100,9 @@ def test_standards_have_status():
         "security-standards.md",
         "architecture.md",
         "testing-standards.md",
+        "review-process.md",
+        "ai-generated-code.md",
+        "ai-review-policy.md",
     ]:
         text = (ROOT / "standards" / name).read_text(encoding="utf-8")
         assert re.search(r"^Status: (PROPOSED|APPROVED)", text, re.MULTILINE), name
@@ -120,6 +123,11 @@ def test_report_template_sections():
         "#### Violated Standard",
         "#### Recommended Remediation",
         "#### Acceptance Criteria",
+        "## Triage",
+        "## Security Hard-Category Checklist",
+        "## AI-Generated Code Checklist",
+        "## Previous Findings Status",
+        "## Filtered Out",
         "## Testing Recommendations",
         "## Historical Inconsistencies",
         "## Review Limitations",
@@ -139,6 +147,72 @@ def test_settings_keep_review_read_only():
 
 def test_eval_fixture_line_numbers_match_expectations():
     lines = (ROOT / "evals" / "fixtures" / "create_ticket.py").read_text().splitlines()
-    assert "KACE_PASSWORD =" in lines[10]
-    assert "shell=True" in lines[24]
-    assert lines[32].strip() == "pass"
+    assert "KACE_PASSWORD =" in lines[11]
+    assert "debug=True" in lines[13]
+    assert 'allow_origins=["*"]' in lines[14]
+    assert "headers=" in lines[20]
+    assert "== True" in lines[22]
+    assert "shell=True" in lines[29]
+    assert lines[37].strip() == "pass"
+
+
+RULE_ID = re.compile(r"\b(?:PROC|AIGEN|AIREV|SEC-[A-Z]|CONV-[A-Z]|ARCH|TEST|ADR-R)-?\d+\b")
+RULE_DEF = re.compile(
+    r"^(?:- |\| )((?:PROC|AIGEN|AIREV|SEC-[A-Z]|CONV-[A-Z]|ARCH|TEST|ADR-R)-?\d+)\b"
+)
+
+
+def defined_rule_ids() -> set[str]:
+    ids = set()
+    for path in (ROOT / "standards").glob("*.md"):
+        for line in path.read_text(encoding="utf-8").splitlines():
+            match = RULE_DEF.match(line)
+            if match:
+                ids.add(match.group(1))
+    return ids
+
+
+def test_rule_ids_are_unique():
+    seen: dict[str, str] = {}
+    for path in (ROOT / "standards").glob("*.md"):
+        for line in path.read_text(encoding="utf-8").splitlines():
+            match = RULE_DEF.match(line)
+            if match:
+                rule = match.group(1)
+                assert rule not in seen, f"{rule} defined in {seen[rule]} and {path.name}"
+                seen[rule] = path.name
+
+
+def test_referenced_rule_ids_exist():
+    defined = defined_rule_ids()
+    sources = [
+        *SKILLS_DIR.glob("*/SKILL.md"),
+        *AGENTS_DIR.glob("*.md"),
+        *(ROOT / "standards").glob("*.md"),
+        ROOT / "templates" / "review-report.md",
+        ROOT / ".github" / "pull_request_template.md",
+        ROOT / "CLAUDE.md",
+        ROOT / "evals" / "expected-findings.md",
+    ]
+    missing = set()
+    for path in sources:
+        for rule in RULE_ID.findall(path.read_text(encoding="utf-8")):
+            if rule not in defined:
+                missing.add(f"{rule} ({path.relative_to(ROOT)})")
+    assert not missing, sorted(missing)
+
+
+def test_research_citations_exist():
+    research = (ROOT / "docs" / "research" / "code-review-research.md").read_text(encoding="utf-8")
+    items = set(re.findall(r"\*\*(\d+\.\d+)", research))
+    for path in (ROOT / "standards").glob("*.md"):
+        text = path.read_text(encoding="utf-8")
+        for group in re.findall(r"\[(R[\d., R]+)\]", text):
+            for cite in re.findall(r"R(\d+\.\d+)", group):
+                assert cite in items, f"{path.name} cites R{cite}, not in research file"
+
+
+def test_pr_template_covers_ai_disclosure_and_tiers():
+    text = (ROOT / ".github" / "pull_request_template.md").read_text(encoding="utf-8")
+    for needle in ["AI assistance", "Security-critical", "AIGEN-11", "PROC-15", "ADR-R2"]:
+        assert needle in text, needle

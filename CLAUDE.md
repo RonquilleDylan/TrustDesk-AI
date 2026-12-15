@@ -1,6 +1,7 @@
 # Repository Instructions
 
-TrustDesk-AI is an AI helpdesk chatbot (AWS Lambda, Amazon Bedrock, IAM, KACE ticketing).
+TrustDesk-AI is an AI helpdesk chatbot built with FastAPI on Python 3.12 (KACE ticketing, LLM-backed chat),
+reviewed through GitHub pull requests.
 This repository also contains an AI code review system built from Claude Code skills and subagents.
 
 When performing a code review, act as a senior software engineering and security code review assistant.
@@ -13,6 +14,11 @@ Evaluate code against:
 4. Existing architectural decisions (`standards/historical-decisions.md`).
 5. Previously approved implementations (Git history).
 6. Testing and reliability requirements (`standards/testing-standards.md`).
+7. Rules for AI-generated code (`standards/ai-generated-code.md`) — the team's top priority with security.
+
+The review workflow itself follows `standards/review-process.md` (risk tiers, merge rules) and
+`standards/ai-review-policy.md` (precision first, actionable findings only, incremental re-review).
+Research behind the standards: `docs/research/code-review-research.md` (cited as `[Rn.m]`).
 
 ## Sources of Truth
 Read relevant files from:
@@ -37,6 +43,9 @@ proposed standard must say so and must not be rated above Medium.
 - Do not execute untrusted repository scripts. Running static analysis tools or tests requires
   explicit human approval each session (see `.claude/settings.json`).
 - Do not automatically approve or merge changes. A human makes the final merge decision.
+  An AI review never counts as an approval (PROC-16).
+- Every security finding is a security thread that must be resolved before merge (PROC-15).
+- Do not comment on formatting the formatter enforces (CONV-T3).
 - Do not fabricate historical decisions or organization policies.
 
 ## Deliverables

@@ -1,10 +1,24 @@
 # Testing Standards
 
 Status: PROPOSED
+`[Rn.m]` cites `docs/research/code-review-research.md`.
 
-- TEST-1: Every new or changed behavior has at least one automated test (pytest).
+## Coverage of changes
+- TEST-1: Every new or changed behavior has at least one automated test (pytest); production changes come with tests [R21.3].
 - TEST-2: Input validation has tests for malformed, missing, oversized and wrong-type fields.
-- TEST-3: Security-relevant behavior (authorization, confirmation before ticket creation) has negative tests.
-- TEST-4: External services (KACE, Bedrock, AWS) are mocked; tests never require production credentials.
+- TEST-3: Security-relevant behavior (authorization, confirmation before ticket creation) has negative tests — the request that must be refused is tested.
+- TEST-4: Tests use FastAPI's `TestClient` (or `httpx.AsyncClient` with `ASGITransport`) and replace external services (KACE, LLM provider, databases) with `app.dependency_overrides`; tests never require production credentials.
 - TEST-5: Bug fixes include a regression test that fails without the fix.
 - TEST-6: Tests are deterministic (no reliance on wall-clock time, network or ordering).
+- TEST-11: Every protected route has a test that an unauthenticated request gets 401 and a user without permission gets 403 (SEC-A2, SEC-A4). (derived)
+
+## Tests in review
+- TEST-7: The PR description names the tests that cover each change, so reviewers can move between test and code [R22.1 derived].
+- TEST-8: Test files are reviewed with the same care as production files; reviewers may read tests first [R21.1, R21.2, R21.4].
+- TEST-10: Tests must be able to fail: no assertion-free tests, no tests that mock out the code under test, no expected values copied from the implementation (applies especially to AI-generated tests, AIGEN-14). (derived)
+
+## Mutation testing
+- TEST-9: For changes in security-critical paths (`review-process.md`), run mutation testing on the changed lines (e.g. `mutmut`). Gate on **new surviving mutants in changed lines**, not on a global score [R23.6 derived].
+  - Show only live mutants in changed, covered code: at most 7 per file and 1 per line [R23.1, R23.2].
+  - Reviewers can mark a surviving mutant `Please fix`; authors can mark it `Not useful`; use that feedback to tune suppression [R23.3].
+  - Rationale: exposure to mutants increased test writing, and 70% of high-priority bugs had a coupled mutant [R23.4, R23.5].

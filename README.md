@@ -1,6 +1,6 @@
 # TrustDesk-AI
 
-AI helpdesk chatbot (AWS Lambda, Amazon Bedrock, IAM, KACE ticketing), with a built-in
+AI helpdesk chatbot (FastAPI, Python 3.12, KACE ticketing), with a built-in
 AI code review agent.
 
 ## AI code review
@@ -17,5 +17,7 @@ Reports are written to `reports/`. The agent never modifies application code, ap
 merges — a human makes the final decision.
 
 See [docs/code-review-system.md](docs/code-review-system.md) for install, configuration,
-testing and extension. The standards in `standards/` are **PROPOSED** starters and must be
+testing and extension. Standards are grounded in code review and secure-development research
+([docs/research/code-review-research.md](docs/research/code-review-research.md)), with extra
+rules for AI-generated code. They are **PROPOSED** and must be
 approved by the team before they are relied on.

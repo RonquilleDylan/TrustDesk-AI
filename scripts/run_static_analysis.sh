@@ -5,7 +5,8 @@
 #
 # Usage: scripts/run_static_analysis.sh [target_dir] [--with-tests]
 #   target_dir    directory to scan (default: src if it exists, else .)
-#   --with-tests  also run pytest (executes application code — run only in an isolated
+#   --with-tests  also run pytest (and see TEST-9 for mutation testing with mutmut)
+#                 (executes application code — run only in an isolated
 #                 environment with no production credentials)
 #
 # Env: SEMGREP_CONFIG (default: p/python). Semgrep runs with --metrics=off.
@@ -38,6 +39,7 @@ run() { # name, outfile, command...
 echo "Target: $TARGET" | tee -a "$SUMMARY"
 run bandit    bandit.json    bandit -r "$TARGET" -f json -c pyproject.toml
 run ruff      ruff.json      ruff check "$TARGET" --output-format json
+run ruff      ruff-format.txt ruff format --check --diff "$TARGET"
 run pip-audit pip-audit.json pip-audit -f json
 run checkov   checkov.json   checkov -d "$TARGET" -o json --quiet
 run semgrep   semgrep.json   semgrep scan --config "${SEMGREP_CONFIG:-p/python}" --metrics=off --json "$TARGET"

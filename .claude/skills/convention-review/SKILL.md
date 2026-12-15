@@ -12,9 +12,11 @@ If the orchestrator supplied Ruff output, use it as evidence; do not re-report e
 individually — group them by rule.
 
 ## Review Procedure
+0. Do not comment on anything `ruff format` or `ruff check` enforces (spacing, indentation, blank
+   lines, line breaks); report a single summary if tool output shows failures (CONV-T1..T3).
 1. Identify changed files and functions.
-2. Check naming (CONV-N*).
-3. Check duplication, dependencies, separation of concerns, documentation (CONV-Q*).
+2. Check naming (CONV-N*) and evidence-backed readability rules (CONV-R*).
+3. Check duplication, dependencies, separation of concerns, docstrings on public APIs, member ordering (CONV-Q*).
 4. Check error handling and logging (CONV-E*).
 5. Check configuration and hardcoded values (CONV-C*).
 6. Compare against the conventions already used elsewhere in the repository; if the code is
