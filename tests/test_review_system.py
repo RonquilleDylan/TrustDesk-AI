@@ -146,14 +146,17 @@ def test_settings_keep_review_read_only():
 
 
 def test_eval_fixture_line_numbers_match_expectations():
-    lines = (ROOT / "evals" / "fixtures" / "create_ticket.py").read_text().splitlines()
-    assert "KACE_PASSWORD =" in lines[11]
-    assert "debug=True" in lines[13]
-    assert 'allow_origins=["*"]' in lines[14]
-    assert "headers=" in lines[20]
-    assert "== True" in lines[22]
-    assert "shell=True" in lines[29]
-    assert lines[37].strip() == "pass"
+    lines = (ROOT / "evals" / "fixtures" / "verification_service.py").read_text().splitlines()
+    assert "WEBHOOK_SECRET =" in lines[12]
+    assert "debug=True" in lines[14]
+    assert 'allow_origins=["*"]' in lines[15]
+    assert "headers=" in lines[23]
+    assert "hashlib.sha256" in lines[24]
+    assert 'body["tenant_id"]' in lines[26]
+    assert "deepfake_score" in lines[34]
+    assert "hashlib.md5" in lines[35]
+    assert "shell=True" in lines[48]
+    assert lines[52].strip() == "pass"
 
 
 RULE_ID = re.compile(r"\b(?:PROC|AIGEN|AIREV|SEC-[A-Z]|CONV-[A-Z]|ARCH|TEST|ADR-R)-?\d+\b")

@@ -29,12 +29,15 @@ Every PR is assigned a tier by the author and confirmed by `/code-review` (Stage
 | Extra testing | — | Mutation testing on changed lines (TEST-9) [R23.6] |
 
 ### Security-critical paths (derived — edit to match the real code)
-- Authentication, session and token handling; authorization / permission checks
-- Verification gateway and audit logging modules [R19.1]
-- Ticket creation (KACE) and any action that creates or changes records for a user
-- LLM tool calls and anything that executes or stores model output
-- App setup: middleware, CORS, exception handlers, settings and secrets loading, `main.py`/app factory
-- Infrastructure-as-code and cloud permissions
+- Authentication, agent/session tokens, passkey (WebAuthn) challenge and assertion handling, enrollment
+- Tenancy (`core/tenancy.py`), repositories and anything that builds queries, cache keys or queue messages
+- Policy engine, verification state machine, operation gateway and authorization grants (`gateway/`) [R19.1]
+- Audit sink, hash chain, redaction (`audit/`, `core/redaction.py`)
+- Webhook ingestion and adapters (`integrations/`), directory provider, secret provider
+- AI detectors and anything that turns AI output into a decision input (`detection/`, `ai/`)
+- Database migrations, role grants and schema checks (`database/`)
+- App setup: middleware, CORS, exception handlers, settings and secrets loading, `api/main.py`
+- CI workflows, Dockerfiles, compose files and infrastructure
 - Dependency manifests (`pyproject.toml`, `requirements*.txt`, lockfiles)
 
 ## During review (reviewer)

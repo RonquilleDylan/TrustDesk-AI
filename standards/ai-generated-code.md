@@ -21,11 +21,11 @@ Code review misses defects that need wider context than the diff [R15.1]. An ass
 writes code one function at a time works from narrow context too, so reviewers check these
 categories explicitly on every AI-generated change (derived):
 
-- AIGEN-6: **Input validation** (CWE-20) — every external input is validated with a schema (e.g. Pydantic) before use; no trust in model output (SEC-L1).
-- AIGEN-7: **Access control** (CWE-284) — every new endpoint, handler or action enforces authorization server-side; nothing relies on a client-supplied user ID, role or "confirmed" flag (SEC-A2, SEC-A3).
-- AIGEN-8: **Data authenticity** (CWE-345) — signatures, tokens and webhooks are verified, not just parsed.
+- AIGEN-6: **Input validation** (CWE-20) — every external input is validated with a schema (e.g. Pydantic) before use; AI/detector output is never treated as proof (SEC-L1).
+- AIGEN-7: **Access control** (CWE-284) — every new endpoint, handler or action enforces authorization and tenant scoping server-side; nothing relies on a client-supplied tenant, user ID, role, risk score or "verified" flag (SEC-A2, SEC-A3, SEC-M1).
+- AIGEN-8: **Data authenticity** (CWE-345) — passkey assertions, tokens and webhook signatures are verified with vetted libraries and constant-time comparison, not just parsed (SEC-K2, SEC-J1, SEC-J2).
 - AIGEN-9: **Type conversion** (CWE-704) and **resource lifetime** (CWE-672) — casts, parsing and resource cleanup are explicit and tested.
-- AIGEN-10: **Secrets and personal data** — no hardcoded credentials, no secrets or student/staff data in logs, prompts or test fixtures (SEC-S*, SEC-P*).
+- AIGEN-10: **Secrets and personal data** — no hardcoded credentials, no secrets or real employee/customer data or audio in logs, prompts or test fixtures — fictional data only (SEC-S*, SEC-P*, SEC-L3).
 
 ## Dependencies and APIs
 - AIGEN-11: Every dependency an assistant adds must be checked by a human: the package exists on the official index under exactly that name, it is the intended project, it is maintained, and the version is pinned. Assistants can suggest package names that do not exist or are look-alikes. (team addition, not from the papers; see SEC-D*, R18.6)

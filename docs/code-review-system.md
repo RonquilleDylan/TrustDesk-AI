@@ -21,8 +21,8 @@ The standards are grounded in the research summarized in `docs/research/code-rev
   and reviews miss defects that need context beyond the diff: input validation, access control,
   data authenticity, type conversion and resource lifetime [R15.1]. So every review runs a
   **hard-category checklist** (SEC-H1..H6), backed by scanners [R15.2].
-- **Risk tiers.** Changes to security-critical paths (auth, gateway, audit, ticket creation, LLM
-  actions, IAM, secrets, dependencies) need 2 human approvals, inspection-style review and
+- **Risk tiers.** Changes to security-critical paths (auth and passkeys, tenancy, policy engine and
+  grants, audit, webhooks, detectors, database roles, secrets, CI, dependencies) need 2 human approvals, inspection-style review and
   mutation testing on changed lines (`standards/review-process.md`) [R1.9, R16.3, R23.6].
 - **AI-generated code is held to the same gates, plus more.** Authors disclose AI use, own every
   line, verify every new dependency, and prove generated tests can fail. AI-generated changes to
@@ -84,10 +84,10 @@ Author opens PR (template: rationale, tests, risk tier, AI disclosure)       PRO
 ## Configure
 
 1. **Approve the standards.** Edit each file in `standards/` to match the team's real rules,
-   add university data privacy and KACE-specific requirements, then change
+   reconcile them with the project's `AGENTS.md` rules and ADRs in `docs/adr/`, then change
    `Status: PROPOSED` to `Status: APPROVED (name, date)`.
 2. **Record real decisions** in `standards/historical-decisions.md` (ADR template inside).
-   ADR-001 is an example from the implementation guide and is still PROPOSED.
+   Product decisions live in `docs/adr/` (ADR-0001 tenant model, ADR-0002 migrations); ratify them there.
 3. **Review permissions** in `.claude/settings.json`. Instructions are not a security boundary;
    the permission rules are. Personal overrides go in `.claude/settings.local.json`.
 4. **Semgrep rules:** set `SEMGREP_CONFIG` to an approved ruleset. The script disables metrics.

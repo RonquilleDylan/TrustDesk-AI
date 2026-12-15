@@ -1,7 +1,7 @@
 [project]
 name = "trustdesk-ai"
 version = "0.1.0"
-description = "AI helpdesk chatbot (FastAPI, KACE) with an AI code review system"
+description = "Help-desk identity verification platform with an AI code review system"
 requires-python = ">=3.12"
 
 [tool.ruff]
