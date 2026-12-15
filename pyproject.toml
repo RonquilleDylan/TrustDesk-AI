@@ -1,0 +1,24 @@
+[project]
+name = "trustdesk-ai"
+version = "0.1.0"
+description = "AI helpdesk chatbot (AWS Lambda, Bedrock, KACE) with an AI code review system"
+requires-python = ">=3.11"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = ["evals/fixtures"]
+
+[tool.ruff.lint]
+# E/F: pycodestyle/pyflakes, N: pep8-naming (CONV-N*), B: bugbear, S: bandit rules,
+# BLE: blind except (CONV-E1), T20: print (CONV-E2), SIM: simplifications, UP: pyupgrade
+select = ["E", "F", "N", "B", "S", "BLE", "T20", "SIM", "UP", "I"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]
+
+[tool.bandit]
+exclude_dirs = ["tests", "evals", ".venv"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

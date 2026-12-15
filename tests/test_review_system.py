@@ -1,0 +1,144 @@
+"""Structural checks for the AI code review system (skills, agents, standards, templates).
+
+These tests do not call an AI model. They catch broken frontmatter, missing files and
+references to skills/standards that do not exist.
+"""
+
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+SKILLS_DIR = ROOT / ".claude" / "skills"
+AGENTS_DIR = ROOT / ".claude" / "agents"
+
+EXPECTED_SKILLS = {
+    "code-review",
+    "security-review",
+    "convention-review",
+    "architecture-review",
+    "historical-review",
+    "testing-review",
+}
+EXPECTED_AGENTS = {
+    "security-reviewer",
+    "standards-reviewer",
+    "architecture-reviewer",
+    "historical-reviewer",
+    "testing-reviewer",
+}
+READ_ONLY_TOOLS = {"Read", "Grep", "Glob"}
+
+
+def parse_frontmatter(path: Path) -> tuple[dict, str]:
+    """Parse simple YAML frontmatter (scalars and one-level lists) without dependencies."""
+    text = path.read_text(encoding="utf-8")
+    match = re.match(r"^---\n(.*?)\n---\n(.*)$", text, re.DOTALL)
+    assert match, f"{path} has no frontmatter"
+    meta: dict = {}
+    current_list_key = None
+    for line in match.group(1).splitlines():
+        if line.startswith("  - ") and current_list_key:
+            meta[current_list_key].append(line[4:].strip())
+            continue
+        key, _, value = line.partition(":")
+        value = value.strip()
+        if value:
+            meta[key.strip()] = value.strip('"')
+            current_list_key = None
+        else:
+            meta[key.strip()] = []
+            current_list_key = key.strip()
+    return meta, match.group(2)
+
+
+def test_expected_skills_exist():
+    found = {p.parent.name for p in SKILLS_DIR.glob("*/SKILL.md")}
+    assert found >= EXPECTED_SKILLS
+
+
+@pytest.mark.parametrize("skill", sorted(EXPECTED_SKILLS))
+def test_skill_frontmatter(skill):
+    meta, body = parse_frontmatter(SKILLS_DIR / skill / "SKILL.md")
+    assert meta["name"] == skill
+    assert len(meta["description"]) > 20
+    assert "modify application code" in body or "modify" in body.lower()
+
+
+@pytest.mark.parametrize("skill", sorted(EXPECTED_SKILLS))
+def test_skill_references_existing_standards(skill):
+    _, body = parse_frontmatter(SKILLS_DIR / skill / "SKILL.md")
+    for ref in re.findall(r"standards/[\w-]+\.md", body):
+        assert (ROOT / ref).is_file(), f"{skill} references missing {ref}"
+
+
+def test_orchestrator_is_user_invoked_only():
+    meta, body = parse_frontmatter(SKILLS_DIR / "code-review" / "SKILL.md")
+    assert meta.get("disable-model-invocation") == "true"
+    assert "templates/review-report.md" in body
+    for agent in EXPECTED_AGENTS:
+        assert agent in body, f"orchestrator does not delegate to {agent}"
+
+
+@pytest.mark.parametrize("agent", sorted(EXPECTED_AGENTS))
+def test_agent_is_read_only_and_uses_existing_skill(agent):
+    meta, body = parse_frontmatter(AGENTS_DIR / f"{agent}.md")
+    assert meta["name"] == agent
+    tools = {t.strip() for t in meta["tools"].split(",")}
+    assert tools <= READ_ONLY_TOOLS, f"{agent} has non-read-only tools: {tools - READ_ONLY_TOOLS}"
+    assert meta["skills"], f"{agent} preloads no skill"
+    for skill in meta["skills"]:
+        assert (SKILLS_DIR / skill / "SKILL.md").is_file()
+    assert "Do not modify files" in body
+
+
+def test_standards_have_status():
+    for name in [
+        "coding-conventions.md",
+        "security-standards.md",
+        "architecture.md",
+        "testing-standards.md",
+    ]:
+        text = (ROOT / "standards" / name).read_text(encoding="utf-8")
+        assert re.search(r"^Status: (PROPOSED|APPROVED)", text, re.MULTILINE), name
+
+
+def test_report_template_sections():
+    text = (ROOT / "templates" / "review-report.md").read_text(encoding="utf-8")
+    for section in [
+        "## Executive Summary",
+        "## Findings Summary",
+        "## Detailed Findings",
+        "Severity:",
+        "Confidence:",
+        "File:",
+        "Lines:",
+        "#### Supporting Evidence",
+        "#### Potential Impact",
+        "#### Violated Standard",
+        "#### Recommended Remediation",
+        "#### Acceptance Criteria",
+        "## Testing Recommendations",
+        "## Historical Inconsistencies",
+        "## Review Limitations",
+        "## Final Recommendation",
+    ]:
+        assert section in text, section
+
+
+def test_settings_keep_review_read_only():
+    settings = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    perms = settings["permissions"]
+    allowed_writes = [r for r in perms["allow"] if r.startswith(("Write(", "Edit("))]
+    assert allowed_writes and all("reports/" in r for r in allowed_writes)
+    assert any("merge" in r for r in perms["deny"])
+    assert any(r.startswith("Bash(pytest") for r in perms["ask"])
+
+
+def test_eval_fixture_line_numbers_match_expectations():
+    lines = (ROOT / "evals" / "fixtures" / "create_ticket.py").read_text().splitlines()
+    assert "KACE_PASSWORD =" in lines[10]
+    assert "shell=True" in lines[24]
+    assert lines[32].strip() == "pass"
