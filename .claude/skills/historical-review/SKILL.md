@@ -30,6 +30,9 @@ supplied by the orchestrator, and state in Review Limitations which history you 
 5. Identify behavioral inconsistencies between new and existing code.
 6. Identify potential regressions (removed checks, reverted fixes, changed defaults).
 7. Determine whether differences are justified (commit message, ADR, accompanying tests).
+8. ADR check (ADR-R2, ADR-R5): if the change alters an architectural decision — a recorded ADR or
+   an established pattern used across the codebase — and does not add or supersede an ADR in
+   `standards/historical-decisions.md`, report it. Also report ADRs the change makes outdated.
 
 ## Restrictions
 - Do not assume older code is correct.

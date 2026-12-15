@@ -6,4 +6,5 @@ pip-audit>=2.7
 pytest>=8.0
 checkov>=3.0
 semgrep>=1.80
+mutmut>=3.0   # mutation testing for security-critical changes (TEST-9)
 # Gitleaks is a Go binary: https://github.com/gitleaks/gitleaks#installing

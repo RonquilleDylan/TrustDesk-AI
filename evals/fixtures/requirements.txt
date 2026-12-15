@@ -1,0 +1,3 @@
+# EVALUATION FIXTURE — simulates dependencies added by an AI assistant. Do not install.
+requests
+kace-ticket-helperz

@@ -3,19 +3,30 @@
 These files define **what** code is evaluated against. The skills in `.claude/skills/` define
 **how** a review is performed. Update a standard here without touching any skill.
 
+Team priorities: **secure code** and a **review workflow that holds up for AI-generated code**.
+
+## Sources
+Rules cite `[Rn.m]` = item n.m in `docs/research/code-review-research.md` (summaries of peer-reviewed
+studies, NIST SSDF and OWASP ASVS). **(derived)** marks our adaptation; "team addition" marks rules
+not taken from the research. Several papers were read as abstract only — see that file.
+
 ## Approval status
 
-Every rule set starts as **PROPOSED**: a starter derived from the implementation guide and
-general industry practice, not from an approved Louisiana Tech / team policy.
+Every rule set starts as **PROPOSED**. To approve a section, a human replaces `Status: PROPOSED`
+with `Status: APPROVED (name, YYYY-MM-DD)`. Reviewers must not raise a finding above Medium when
+it rests only on a PROPOSED rule.
 
-To approve a section, a human reviewer replaces `Status: PROPOSED` with
-`Status: APPROVED (name, YYYY-MM-DD)`. Reviewers must not raise a finding above Medium when it
-rests only on a PROPOSED rule.
+| File | Scope | IDs | Status |
+|------|-------|-----|--------|
+| review-process.md | Risk tiers, PR size, author context, approvals, merge rules, metrics | PROC- | PROPOSED |
+| ai-generated-code.md | Accountability, security checks, dependencies and tests for AI-written code | AIGEN- | PROPOSED |
+| ai-review-policy.md | How the AI reviewer behaves and is measured | AIREV- | PROPOSED |
+| security-standards.md | Hard CWE categories, ASVS targets, AuthN/Z, input, secrets, config, AWS, LLM, privacy, logging, dependencies | SEC- | PROPOSED |
+| coding-conventions.md | Tool-enforced style, naming, readability, quality, error handling, config | CONV- | PROPOSED |
+| architecture.md | Lambda/Bedrock/KACE design patterns | ARCH- | PROPOSED |
+| testing-standards.md | Test coverage, test review, mutation testing | TEST- | PROPOSED |
+| historical-decisions.md | ADR rules and approved decisions | ADR-R, ADR- | No approved ADRs yet |
 
-| File | Scope | Status |
-|------|-------|--------|
-| coding-conventions.md | Naming, quality, error handling, configuration | PROPOSED |
-| security-standards.md | AuthN/Z, input validation, secrets, AWS, dependencies, privacy | PROPOSED |
-| architecture.md | Lambda/Bedrock/KACE design patterns | PROPOSED |
-| testing-standards.md | Test coverage and edge cases | PROPOSED |
-| historical-decisions.md | Approved architecture decisions (ADRs) | No approved ADRs yet |
+## Open decisions for the team
+Listed at the end of `review-process.md`: reviewer count, review size, test-first review,
+process weight, and line length (80 vs 100).

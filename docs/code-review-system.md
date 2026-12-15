@@ -12,6 +12,41 @@ Review request (/code-review)
   → Report in reports/  → developer fixes → re-review → human approves the merge
 ```
 
+## Team priorities: secure code and AI-generated code
+
+The standards are grounded in the research summarized in `docs/research/code-review-research.md`
+(rules cite it as `[Rn.m]`). The key ideas behind the workflow:
+
+- **Ordinary review is a weak security barrier.** Security issues are ~1% of review comments [R16.1],
+  and reviews miss defects that need context beyond the diff: input validation, access control,
+  data authenticity, type conversion and resource lifetime [R15.1]. So every review runs a
+  **hard-category checklist** (SEC-H1..H6), backed by scanners [R15.2].
+- **Risk tiers.** Changes to security-critical paths (auth, gateway, audit, ticket creation, LLM
+  actions, IAM, secrets, dependencies) need 2 human approvals, inspection-style review and
+  mutation testing on changed lines (`standards/review-process.md`) [R1.9, R16.3, R23.6].
+- **AI-generated code is held to the same gates, plus more.** Authors disclose AI use, own every
+  line, verify every new dependency, and prove generated tests can fail. AI-generated changes to
+  sensitive areas are automatically security-critical (`standards/ai-generated-code.md`).
+- **The AI reviewer is tuned for precision.** It flags, then filters; reports only actionable
+  findings with rule IDs; re-reviews incrementally; and is measured so noisy rules get retired
+  (`standards/ai-review-policy.md`) [R27.2, R27.3, R25.5, R27.4]. It never approves [R25.2].
+- **Style is the formatter's job.** Reviewers do not comment on spacing or layout [R11.5, R2.4].
+
+## Workflow at a glance
+
+```
+Author opens PR (template: rationale, tests, risk tier, AI disclosure)       PROC-4, AIGEN-2
+  → CI: ruff format/check, scanners, tests (+ mutation tests if security-critical)   PROC-3, TEST-9
+  → /code-review: triage (size, spread, tier, AI-generated)                   Stage 0
+      → specialists (security hard-category checklist, AIGEN checks, …)       Stage 2
+      → validate + filter for precision                                       Stage 3
+      → report in reports/ (security threads marked)                          Stage 4
+  → Human review: 1 approval (standard) / 2 incl. code owner (security-critical)
+  → Author fixes → /code-review re-review (delta only, finding statuses)      Stage 5
+  → Merge only when all security threads are resolved                         PROC-15
+  → Log outcomes in evals/review-metrics.md; retire noisy rules               AIREV-12, AIREV-14
+```
+
 ## Layout
 
 | Path | Purpose |
@@ -22,6 +57,9 @@ Review request (/code-review)
 | `.claude/agents/*-reviewer.md` | Read-only specialist subagents (Read, Grep, Glob) |
 | `standards/` | What code is evaluated against — all currently **PROPOSED** |
 | `templates/review-report.md` | Report format |
+| `.github/pull_request_template.md` | Author context, risk tier, AI disclosure checklist |
+| `docs/research/code-review-research.md` | Research the standards cite as `[Rn.m]` |
+| `evals/review-metrics.md` | Per-review outcomes and per-rule noise tracking |
 | `reports/` | Review output (`tool-output/` is git-ignored) |
 | `scripts/run_static_analysis.sh` | Runs Bandit, Ruff, pip-audit, Checkov, Semgrep, Gitleaks, optional pytest |
 | `evals/` | Seeded-defect fixtures and expected findings to measure accuracy |
@@ -61,6 +99,7 @@ Review request (/code-review)
 /code-review
 /code-review Review the changes between main and HEAD.
 /code-review Review only src/handlers/create_ticket.py
+/code-review re-review since a1b2c3d
 /security-review
 /historical-review
 ```
@@ -88,7 +127,7 @@ ruff check .
 
 Accuracy evaluation (needs a model; run inside Claude Code):
 ```
-/code-review Review only the files in evals/fixtures/
+/code-review Review only the files in evals/fixtures/. Treat them as AI-generated.
 ```
 Score the report against `evals/expected-findings.md` and log it in `evals/results.md`.
 Repeat after changing any skill, agent or standard. Add real, previously resolved bugs from this
@@ -96,7 +135,7 @@ repository as new fixtures to measure missed vulnerabilities and false positives
 
 ## Extend
 
-- **New rule:** add it to the relevant `standards/*.md` with an ID (e.g. `SEC-I4`). No skill change needed.
+- **New rule:** add it to the relevant `standards/*.md` as `- ID: text` with a new ID (e.g. `SEC-I5`) and a `[Rn.m]` citation or a (derived) / team addition note. No skill change needed; `pytest` checks that IDs are unique, that references resolve and that citations exist.
 - **New review dimension:** add `.claude/skills/<name>-review/SKILL.md` (copy an existing one),
   add `.claude/agents/<name>-reviewer.md` with `tools: Read, Grep, Glob` and `skills: [<name>-review]`,
   list the agent in Stage 2 of `.claude/skills/code-review/SKILL.md`, and add it to the

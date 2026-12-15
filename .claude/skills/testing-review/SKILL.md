@@ -6,7 +6,7 @@ description: Review code changes for missing tests, untested edge cases, missing
 # Testing Review
 
 ## Required Context
-Read `standards/testing-standards.md`.
+Read `standards/testing-standards.md` (and `standards/ai-generated-code.md` if tests were AI-generated).
 Locate the tests for each changed module (`tests/`, `test_*.py`, `*_test.py`).
 If the orchestrator supplied pytest results or coverage output, use them as evidence.
 
@@ -18,6 +18,12 @@ If the orchestrator supplied pytest results or coverage output, use them as evid
 5. Check that external services are mocked and no credentials are needed (TEST-4).
 6. For bug fixes, check for a regression test (TEST-5).
 7. Check determinism (TEST-6).
+8. Check the PR names the tests covering each change (TEST-7).
+9. Check each test can actually fail (TEST-10): real assertions, code under test not mocked away,
+   expected values not copied from the implementation. Apply strictly to AI-generated tests (AIGEN-14).
+10. For the security-critical tier: check whether mutation testing results were supplied (TEST-9).
+    If supplied, report surviving mutants in changed, covered lines only (max 7 per file, 1 per line).
+    If not supplied, list "mutation testing not run" under Review Limitations and recommend it.
 
 ## Finding Requirements
 Use ID prefix `TST-###`. Provide: title, severity, confidence, category (Testing), file, lines
