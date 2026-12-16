@@ -11,7 +11,15 @@ import secrets
 import sys
 from pathlib import Path
 
-NAMES = ("db_owner_password", "db_app_password", "redis_password")
+NAMES = (
+    "db_owner_password",
+    "db_app_password",
+    "db_audit_password",
+    "redis_password",
+    "agent_token_key",
+    # Signing secret of the seeded mock ticketing integration (integration_settings.secret_ref).
+    "webhook_generic_rest_t1",
+)
 
 
 def main(root: Path = Path("secrets")) -> int:

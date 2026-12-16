@@ -53,4 +53,4 @@ select = ["E", "F", "I", "B", "UP", "S", "SIM"]
 [tool.mypy]
 python_version = "3.12"
 strict = true
-files = ["core", "api", "scripts", "tests"]
+files = ["core", "api", "audit", "database", "integrations", "scripts", "tests"]

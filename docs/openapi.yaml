@@ -7,6 +7,12 @@ info:
     All tenant and actor authorization is enforced server-side. Client-supplied tenant, actor, or
     allowed-method fields are never trusted. AI-derived signals may raise risk or require step-up;
     they never produce an authorization grant.
+
+    Every error response is an RFC 9457 Problem (application/problem+json) carrying the request's
+    correlation_id. Clients may send X-Correlation-Id (8-64 characters of [A-Za-z0-9_.:-]); any other
+    value is replaced by a server-generated ID. The X-Correlation-Id response header always carries
+    the ID used. Endpoints listed with a 501 response are part of the contract but not built in
+    Sprint 1; they never report a simulated success.
 servers:
   - url: https://trustdesk.example.internal
     description: Lab placeholder
@@ -51,7 +57,9 @@ paths:
         before parsing or normalizing the body. The timestamp is Unix seconds and must be within
         the configured freshness window. Events are
         idempotent on (tenant_id, integration_id, external_event_id). Duplicates return 200 with the
-        original result. Ticket status alone is never authorization.
+        original result. Ticket status alone is never authorization. Bodies larger than 64 KiB are
+        rejected with 413. If processing fails after the event is stored, the event is kept as a
+        dead-letter record with its failure reason and the response is still 202 with the receipt.
       operationId: ingestEvent
       security:
         - webhookCredentialId: []
@@ -72,6 +80,7 @@ paths:
         "202": { description: Accepted for processing, content: { application/json: { schema: { $ref: "#/components/schemas/EventReceipt" } } } }
         "200": { description: "Duplicate; original receipt returned", content: { application/json: { schema: { $ref: "#/components/schemas/EventReceipt" } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "413": { description: Request body too large, content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
         "422": { $ref: "#/components/responses/Invalid" }
 
   /v1/users:
@@ -117,6 +126,8 @@ paths:
                   items:
                     type: array
                     items: { $ref: "#/components/schemas/AuthMethod" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
   /v1/verifications:
@@ -137,8 +148,14 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Verification" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
         "409":
-          description: Ticket, employee, or communication session mismatch needing explicit confirmation
+          description: |
+            Ticket, employee, operation, or communication session mismatch needing explicit
+            confirmation; an ambiguous ticket or employee ID; or an Idempotency-Key reused with a
+            different body or still in progress.
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -157,6 +174,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Verification" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
 
   /v1/verifications/{id}/challenge:
@@ -189,6 +207,7 @@ paths:
               schema: { $ref: "#/components/schemas/Challenge" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { description: Session not in a challengeable state, content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+        "501": { $ref: "#/components/responses/NotImplemented" }
 
   /v1/verifications/{id}/assertion:
     post:
@@ -218,6 +237,7 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { description: "Challenge expired, consumed, or session closed", content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
         "429": { description: Too many attempts }
+        "501": { $ref: "#/components/responses/NotImplemented" }
 
   /v1/verifications/{id}/cancel:
     post:
@@ -233,6 +253,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Verification" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: "Session is already closed or expired; cancelled sessions cannot be reactivated", content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
 
   /v1/authorizations:
     post:
@@ -261,6 +282,8 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/AuthorizationDecision" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: Idempotency-Key reused with a different body or still in progress, content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+        "422": { $ref: "#/components/responses/Invalid" }
 
   /v1/operations/{id}/execute:
     post:
@@ -294,6 +317,7 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { description: "Grant consumed, expired, or request changed", content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+        "501": { $ref: "#/components/responses/NotImplemented" }
 
   /v1/audit/events:
     get:
@@ -319,6 +343,8 @@ paths:
                     type: array
                     items: { $ref: "#/components/schemas/AuditEvent" }
                   next_cursor: { type: [string, "null"] }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
 
 components:
   securitySchemes:
@@ -369,6 +395,7 @@ components:
     Forbidden: { description: Authenticated but not permitted, content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
     NotFound: { description: "Not found within caller's tenant. Unknown IDs and IDs owned by another tenant return this same response, with no detail that distinguishes them.", content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
     Invalid: { description: Validation failed, content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+    NotImplemented: { description: In the contract but not built in this sprint. Never a simulated success., content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
 
   schemas:
     Problem:
@@ -444,7 +471,7 @@ components:
       description: Normalized request. The server resolves tenant, actor, and allowed methods itself.
       required: [ticket_id, employee_id, operation]
       properties:
-        ticket_id: { type: string, example: "104829" }
+        ticket_id: { type: string, example: "104829", description: "TrustDesk ticket UUID, or the vendor ticket ID when it is unique within the tenant." }
         employee_id: { type: string, example: "EMP-1024" }
         operation: { $ref: "#/components/schemas/OperationType" }
         communication_session: { type: string, example: "CALL-2081" }
@@ -492,6 +519,7 @@ components:
       required: [decision, reasons]
       properties:
         decision: { type: string, enum: [granted, blocked, awaiting_approval, denied] }
+        policy_version: { type: integer, description: The policy version that was evaluated. }
         grant_id: { type: string, description: Present only when granted. Single-use. }
         expires_at: { type: string, format: date-time }
         reasons:

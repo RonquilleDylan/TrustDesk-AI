@@ -122,6 +122,8 @@ class DirectoryIdentity:
     display_name: str
     employee_id: str | None = None
     enrolled: bool = False
+    # Internal primary key of the identity row. Never returned by the API (directory_id is).
+    identity_id: UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -134,6 +136,10 @@ class AuditEvent:
     actor: str | None = None
     target: str | None = None
     detail: Mapping[str, object] = field(default_factory=dict)
+    # Hash-chain fields (S1-06). Hex-encoded SHA-256; None only for sinks that do not chain.
+    chain_pos: int | None = None
+    prev_hash: str | None = None
+    hash: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -166,3 +172,24 @@ class PolicyDecision:
     def __post_init__(self) -> None:
         if not self.reasons:
             raise ValueError("a policy decision must carry at least one reason (auditable)")
+
+
+class ReceiptStatus(enum.StrEnum):
+    ACCEPTED = "accepted"
+    DUPLICATE = "duplicate"
+    REJECTED = "rejected"
+
+
+@dataclass(frozen=True, slots=True)
+class EventReceipt:
+    """Result of webhook ingestion. A duplicate returns the receipt_id of the first delivery."""
+
+    receipt_id: UUID
+    status: ReceiptStatus
+
+
+@dataclass(frozen=True, slots=True)
+class AuthMethod:
+    method: str
+    credential_label: str
+    device_bound: bool | None = None

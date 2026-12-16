@@ -13,8 +13,18 @@ ON CONFLICT DO NOTHING;
 -- Development API login is bound to the first fictional tenant. Production tenants require
 -- distinct database login identities; the application cannot edit this owner-managed mapping.
 INSERT INTO trustdesk_private.tenant_database_roles (database_role, tenant_id) VALUES
-  ('trustdesk_login', '00000000-0000-4000-8000-000000000001')
+  ('trustdesk_login', '00000000-0000-4000-8000-000000000001'),
+  ('trustdesk_audit_login', '00000000-0000-4000-8000-000000000001')
 ON CONFLICT (database_role) DO NOTHING;
+
+-- Mock ticketing integration for tenant 1 (S1-08). The credential ID is opaque and not secret;
+-- the signing secret is read by secret_ref through SecretProvider (secrets/webhook_generic_rest_t1).
+INSERT INTO integration_settings (tenant_id, integration_id, kind, vendor, endpoint, secret_ref,
+  is_mock, credential_id, adapter)
+VALUES ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-0000000000a1',
+  'ticketing', 'generic_rest', 'mock://generic_rest', 'webhook_generic_rest_t1', true,
+  'whc-cedar-generic-rest-dev', 'generic_rest')
+ON CONFLICT DO NOTHING;
 
 -- Tenant 1 agents: 6 help desk, 3 security approvers, 2 tenant admins, 1 auditor.
 INSERT INTO agents (tenant_id, agent_id, external_ref, role)

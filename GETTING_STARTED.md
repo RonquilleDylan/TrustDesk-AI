@@ -1,4 +1,4 @@
-# TrustDesk AI: getting started (Stories S1-00 to S1-04)
+# TrustDesk AI: getting started (Stories S1-00 to S1-08)
 
 Everything here is copy-paste. Windows users: use PowerShell where marked, otherwise Git Bash.
 Prerequisites: Git, Python 3.12, Docker Desktop (with Compose v2), PostgreSQL client tools (`psql`) only if you want to run the SQL checks outside Docker.
@@ -38,7 +38,7 @@ openapi-spec-validator docs/openapi.yaml
 python scripts/check_contract.py
 ```
 
-All must pass. Expected: `pytest` reports 71 passed.
+All must pass. `python scripts/check_contract.py --strict` must also pass: every contract operation is implemented (S1-07).
 
 ## 2. Run the stack (S1-02)
 
@@ -69,8 +69,45 @@ Prove the seed is idempotent: `docker compose run --rm seed`, then compare count
 | S1-02 Compose env | B | Step 2 works on a clean clone on two machines |
 | S1-03 CI | B | Three required checks green on a PR; branch protection applied |
 | S1-04 Migrations | C | CI `database` job green; ADR-0002 ratified |
+| S1-05 Tenant-scoped data access | | `database/repositories.py`, `core/keys.py`; RLS integration tests green |
+| S1-06 Audit hash chain | | `audit/`; `scripts/verify_audit_chain.py` reports VALID |
+| S1-07 API skeleton | | Every operation in `docs/openapi.yaml` routed; strict drift check green |
+| S1-08 Secure webhook ingestion | | `integrations/webhook.py`, `integrations/ingestion.py`; signed demo event accepted |
 
 Evidence for each acceptance criterion (screenshot or command output) goes in the PR description.
+
+## 3a. Try the Sprint 1 slice (S1-05 to S1-08)
+
+After `python scripts/init_secrets.py` and `docker compose up -d --build` (re-create secrets and
+run `docker compose down -v` first if your stack predates S1-05: the audit login, agent token key
+and webhook secret are new):
+
+```bash
+python scripts/send_signed_event.py --ticket T-100 --employee EMP-1001
+```
+
+```bash
+TOKEN="$(python scripts/issue_dev_token.py)"
+```
+
+```bash
+curl -s -X POST http://127.0.0.1:8000/v1/verifications -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: demo-create-0001" -H "Content-Type: application/json" -d '{"ticket_id":"T-100","employee_id":"EMP-1001","operation":"password_reset"}'
+```
+
+Audit events need the auditor role (`python scripts/issue_dev_token.py --agent 12`). Verify the
+chain with the owner login:
+
+```bash
+DATABASE_URL="postgresql://trustdesk:$(cat secrets/db_owner_password)@127.0.0.1:5432/trustdesk" python scripts/verify_audit_chain.py --tenant 00000000-0000-4000-8000-000000000001
+```
+
+Integration tests run against a migrated and seeded database:
+
+```bash
+TRUSTDESK_TEST_DB_OWNER_URL="postgresql://trustdesk:$(cat secrets/db_owner_password)@127.0.0.1:5432/trustdesk" pytest -q tests/integration
+```
+
+Decisions behind these stories: `docs/adr/ADR-0003-sprint1-auth-audit-ingestion.md`.
 
 ## 4. Pending team ratification (not yet decided)
 

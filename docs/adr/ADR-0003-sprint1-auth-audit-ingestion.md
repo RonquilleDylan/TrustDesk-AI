@@ -1,0 +1,46 @@
+# ADR-0003: Sprint 1 agent auth, audit writer, idempotency and webhook binding
+
+Status: Proposed (team ratifies at planning). Supports S1-05, S1-06, S1-07, S1-08.
+Date: 2026-12-16
+
+## Context
+S1-05 to S1-08 need an authenticated tenant context, a tamper-evident audit trail written by a
+role the API cannot misuse, idempotent create endpoints and authenticated webhooks. Keycloak and
+real passkeys arrive in Sprint 2.
+
+## Decisions
+1. **Agent tokens (development stand-in).** `Authorization: Bearer tdv1.<claims>.<HMAC>`, signed
+   with a key read through `SecretProvider` (`agent_token_key`), lifetime at most 8 hours. The token
+   carries only tenant and agent IDs; the role and the agent's enabled status are read from
+   `agents` on every request. Tenant identifiers in headers, query or body are never read
+   (S1-05 AC03). Replaced by Keycloak-issued tokens in Sprint 2.
+2. **Two database logins in the API.** Tenant-owned reads and writes use the `trustdesk_app`
+   login; audit events are appended only through the `trustdesk_audit_writer` login
+   (`trustdesk_audit_login`), so the API role still cannot insert, update or delete audit rows
+   (ADR-0001). Both logins are bound to one tenant in `tenant_database_roles`.
+3. **Audit hashing stays in the database.** `audit_events_set_hash()` assigns `chain_pos`,
+   `prev_hash` and `hash` under a per-tenant advisory lock. `audit/chain.py` reproduces the exact
+   canonical form so the chain can be verified offline (`scripts/verify_audit_chain.py`).
+   Audit detail is redacted, then normalized (floats, UUIDs and datetimes become strings) so both
+   sides hash identical bytes.
+4. **Idempotency keys in Redis**, scoped `trustdesk:<tenant>:idempotency:<operation>.<sha256(key)>`.
+   First use reserves the key with `SET NX`; same body replays, different body or in-flight is 409;
+   a failed request releases the key. Stored responses live 24 hours.
+5. **Webhook credential binding** (migration 0002): `integration_settings.credential_id` (globally
+   unique, opaque), `adapter` and `enabled`. The credential resolves the tenant, vendor, adapter and
+   `secret_ref` before anything in the request is trusted.
+6. **Ticket claims are stored verbatim** (`tickets.claimed_employee_ref`, `assigned_agent_ref`);
+   the foreign keys are filled only when the claim resolves to exactly one row.
+
+## Consequences and known gaps
+- A state change and its audit event are written in separate transactions (two logins). If the
+  audit write fails, the request fails with 500 but the state change is already committed. A
+  transactional outbox (or a SECURITY DEFINER append function callable by the app role) should
+  close this before Sprint 2 sensitive operations.
+- Removing events from the end of a chain is not detectable from the rows alone; the audit-tail
+  checkpoint proposed for S1-06 is still pending ratification.
+- Webhook rejections are audited in the credential's tenant before the signature is verified, so
+  a sender that knows a credential ID can add rejection events to that tenant's log. Rate limiting
+  is a follow-up.
+- `POST /v1/authorizations` never issues a grant: evidence is always invalid and detectors are
+  `unavailable` in Sprint 1; a GRANTED decision from any engine is converted to BLOCKED.

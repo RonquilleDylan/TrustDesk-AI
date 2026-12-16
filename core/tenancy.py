@@ -14,6 +14,9 @@ class Role(enum.StrEnum):
     SECURITY_APPROVER = "security_approver"
     TENANT_ADMIN = "tenant_admin"
     AUDITOR = "auditor"
+    # In-process only: the actor of webhook processing. agent_id then holds the integration_id.
+    # Never stored in agents.role and never granted any agent permission.
+    INTEGRATION = "integration"
 
 
 @dataclass(frozen=True, slots=True)

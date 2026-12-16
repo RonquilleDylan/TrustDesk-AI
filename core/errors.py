@@ -25,3 +25,27 @@ class SecretNotFound(TrustDeskError):
 
 class InvalidSecretRef(TrustDeskError):
     """The secret reference is malformed or attempts path traversal."""
+
+
+class AuthenticationFailed(TrustDeskError):
+    """Missing, malformed, expired or unknown credentials. Mapped to 401; the message is generic."""
+
+
+class PermissionDenied(TrustDeskError):
+    """Authenticated, but the role may not perform this action. Mapped to 403."""
+
+
+class Conflict(TrustDeskError):
+    """The request conflicts with current state (such as an identity mismatch). Mapped to 409."""
+
+
+class InvalidTransition(Conflict):
+    """A state transition that the state machine does not allow. The state is left unchanged."""
+
+
+class IdempotencyConflict(Conflict):
+    """An Idempotency-Key was reused with a different request, or the first use is in flight."""
+
+
+class NotImplementedYet(TrustDeskError):
+    """In the contract but not built this sprint. Mapped to 501, never a simulated success."""

@@ -27,7 +27,7 @@ jobs:
       - run: mypy
       - run: python scripts/check_structure.py
       - run: openapi-spec-validator docs/openapi.yaml
-      - run: python scripts/check_contract.py
+      - run: python scripts/check_contract.py --strict
       - run: pytest -q
 
   database:
@@ -65,6 +65,12 @@ jobs:
       - run: alembic -c database/alembic.ini upgrade head
       - name: Migration is repeatable
         run: alembic -c database/alembic.ini upgrade head
+      - name: Seed
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -o /dev/null -f database/seed/seed.sql
+      - name: Integration tests (RLS, audit chain, webhook storage)
+        run: pytest -q tests/integration
+        env:
+          TRUSTDESK_TEST_DB_OWNER_URL: ${{ env.DATABASE_URL }}
       - run: sh scripts/verify_schema.sh
       - run: sh scripts/verify_seed.sh
 

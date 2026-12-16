@@ -7,6 +7,7 @@ tests/contracts run against both the fakes and, later, the real implementations.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from itertools import product
 from uuid import UUID, uuid4
@@ -14,6 +15,7 @@ from uuid import UUID, uuid4
 from core.errors import (
     InvalidEvent,
     InvalidSecretRef,
+    InvalidTransition,
     NotFound,
     SecretNotFound,
 )
@@ -21,6 +23,7 @@ from core.interfaces import MAX_DIRECTORY_RESULTS
 from core.models import (
     AdapterHealth,
     AuditEvent,
+    AuthMethod,
     DecisionKind,
     DirectoryIdentity,
     EventType,
@@ -33,9 +36,10 @@ from core.models import (
     Ticket,
     Verification,
     VerificationStatus,
+    WebhookCredential,
 )
 from core.redaction import redact_mapping
-from core.tenancy import TenantContext, require_context
+from core.tenancy import Role, TenantContext, require_context
 
 
 class FixedClock:
@@ -81,6 +85,93 @@ class InMemoryTicketRepository:
         except KeyError:
             raise NotFound("ticket not found") from None
 
+    def find_by_external_id(self, ctx: TenantContext, external_ticket_id: str) -> list[Ticket]:
+        tenant = require_context(ctx).tenant_id
+        return [
+            self._by_id[(tenant, ticket_id)]
+            for (t, _vendor, external), ticket_id in sorted(self._by_external.items())
+            if t == tenant and external == external_ticket_id
+        ]
+
+
+class FailingTicketRepository(InMemoryTicketRepository):
+    """Simulates an internal processing failure (S1-08 AC06)."""
+
+    def upsert_from_event(self, ctx: TenantContext, event: NormalizedEvent) -> Ticket:
+        require_context(ctx)
+        raise RuntimeError("database unavailable")
+
+
+@dataclass(frozen=True, slots=True)
+class InMemoryInboundRecord:
+    receipt_id: UUID
+    status: str
+    duplicate: bool
+
+
+class InMemoryInboundEventStore:
+    def __init__(self) -> None:
+        self.events: dict[tuple[UUID, UUID, str], dict[str, object]] = {}
+
+    def record(
+        self,
+        ctx: TenantContext,
+        integration_id: UUID,
+        event: NormalizedEvent,
+        payload: Mapping[str, object],
+    ) -> InMemoryInboundRecord:
+        key = (require_context(ctx).tenant_id, integration_id, event.external_event_id)
+        existing = self.events.get(key)
+        if existing is not None:
+            return InMemoryInboundRecord(existing["receipt_id"], str(existing["status"]), True)  # type: ignore[arg-type]
+        receipt = uuid4()
+        self.events[key] = {
+            "receipt_id": receipt,
+            "status": "accepted",
+            "payload": dict(payload),
+            "failure_reason": None,
+        }
+        return InMemoryInboundRecord(receipt, "accepted", False)
+
+    def mark(
+        self,
+        ctx: TenantContext,
+        integration_id: UUID,
+        external_event_id: str,
+        status: str,
+        failure_reason: str | None = None,
+    ) -> None:
+        key = (require_context(ctx).tenant_id, integration_id, external_event_id)
+        self.events[key]["status"] = status
+        self.events[key]["failure_reason"] = failure_reason
+
+
+class InMemoryWebhookCredentialResolver:
+    def __init__(self, credentials: Sequence[WebhookCredential]) -> None:
+        self._by_id = {c.credential_id: c for c in credentials}
+
+    def resolve(self, credential_id: str) -> WebhookCredential:
+        try:
+            return self._by_id[credential_id]
+        except KeyError:
+            raise NotFound("webhook credential not found") from None
+
+
+class InMemoryAgentDirectory:
+    def __init__(self, agents: Mapping[tuple[UUID, UUID], Role]) -> None:
+        self._agents = dict(agents)
+
+    def active_role(self, tenant_id: UUID, agent_id: UUID) -> Role | None:
+        return self._agents.get((tenant_id, agent_id))
+
+
+class InMemoryAuthMethodReader:
+    def __init__(self, methods: Mapping[tuple[UUID, UUID], Sequence[AuthMethod]] | None = None):
+        self._methods = dict(methods or {})
+
+    def list_methods(self, ctx: TenantContext, identity_id: UUID) -> Sequence[AuthMethod]:
+        return list(self._methods.get((require_context(ctx).tenant_id, identity_id), []))
+
 
 class InMemoryVerificationRepository:
     def __init__(self) -> None:
@@ -102,6 +193,9 @@ class InMemoryVerificationRepository:
         self, ctx: TenantContext, verification_id: UUID, status: VerificationStatus
     ) -> Verification:
         current = self.get(ctx, verification_id)
+        open_statuses = (VerificationStatus.CREATED, VerificationStatus.PENDING)
+        if status is not current.status and current.status not in open_statuses:
+            raise InvalidTransition("verification status transition is not allowed")
         updated = Verification(
             verification_id=current.verification_id,
             ticket_id=current.ticket_id,
