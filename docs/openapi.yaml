@@ -58,8 +58,9 @@ paths:
         before parsing or normalizing the body. The timestamp is Unix seconds and must be within
         the configured freshness window. Events are
         idempotent on (tenant_id, integration_id, external_event_id). Duplicates return 200 with the
-        original result. Ticket status alone is never authorization. Bodies larger than 64 KiB are
-        rejected with 413. If processing fails after the event is stored, the event is kept as a
+        original result; a replay of the same event ID with a different body is rejected with 409
+        and audited (ADR-0004). Ticket status alone is never authorization. Bodies larger than
+        64 KiB are rejected with 413 (all routes, ADR-0004). If processing fails after the event is stored, the event is kept as a
         dead-letter record with its failure reason and the response is still 202 with the receipt.
       operationId: ingestEvent
       security:
@@ -81,6 +82,7 @@ paths:
         "202": { description: Accepted for processing, content: { application/json: { schema: { $ref: "#/components/schemas/EventReceipt" } } } }
         "200": { description: "Duplicate; original receipt returned", content: { application/json: { schema: { $ref: "#/components/schemas/EventReceipt" } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "409": { description: Event ID already received with a different body, content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
         "413": { description: Request body too large, content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
         "422": { $ref: "#/components/responses/Invalid" }
 

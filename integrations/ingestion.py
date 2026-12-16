@@ -7,15 +7,25 @@ Order of checks (each failure is final and nothing later runs):
   4. the body's source_vendor must equal the credential's bound vendor                   -> 401
   5. the adapter normalizes the event; unmapped or missing fields are rejected           -> 422
   6. the event is stored once per (tenant, integration, external_event_id)    duplicate -> 200
+     a duplicate must carry the same body as the first delivery (SHA-256)  different -> 409
      a duplicate whose first delivery never finished processing is processed again
   7. the ticket is created; an internal failure dead-letters the stored event            -> 202
      if even the dead-letter write fails, the request fails (500) so the sender retries
-Every outcome after the credential resolves is audited in the credential's tenant. A request
-whose credential does not resolve has no tenant, so it is logged without request data instead.
+Processing first claims the stored event inside its transaction (accepted/dead_letter ->
+processed), so concurrent deliveries of one event process it once, and a failed attempt never
+overwrites a success.
+
+Every outcome after the signature is verified is audited in the credential's tenant. A rejection
+before that point (bad signature, stale timestamp, ...) is not authenticated, so it is logged
+every time but audited at most once per credential and reason per REJECTION_AUDIT_WINDOW_SECONDS
+when a window store is configured; this bounds what an unauthenticated sender can write to the
+append-only chain (review FR-02). A request whose credential does not resolve has no tenant, so
+it is logged without request data instead.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 from collections.abc import Callable, Mapping
@@ -24,8 +34,9 @@ from dataclasses import dataclass
 from typing import Protocol
 from uuid import UUID
 
-from core.errors import AuthenticationFailed, InvalidEvent
+from core.errors import AuthenticationFailed, Conflict, InvalidEvent
 from core.interfaces import AuditSink, TicketingAdapter, TicketRepository
+from core.keys import KeyValueStore, tenant_key
 from core.models import EventReceipt, NormalizedEvent, ReceiptStatus, WebhookCredential
 from core.redaction import redact_mapping
 from core.tenancy import Role, TenantContext
@@ -34,6 +45,7 @@ from integrations.webhook import WebhookAuthenticator, WebhookRejected, WebhookR
 logger = logging.getLogger("trustdesk.ingestion")
 
 MAX_WEBHOOK_BODY_BYTES = 64 * 1024
+REJECTION_AUDIT_WINDOW_SECONDS = 60
 # Stored statuses whose processing did not complete; a duplicate delivery retries them.
 _UNFINISHED_STATUSES = frozenset({"accepted", "dead_letter"})
 
@@ -48,6 +60,9 @@ class InboundRecordLike(Protocol):
     @property
     def duplicate(self) -> bool: ...
 
+    @property
+    def same_payload(self) -> bool: ...
+
 
 class InboundEventStore(Protocol):
     def record(
@@ -56,8 +71,13 @@ class InboundEventStore(Protocol):
         integration_id: UUID,
         event: NormalizedEvent,
         payload: Mapping[str, object],
+        payload_hash: bytes,
     ) -> InboundRecordLike:
         """Insert once per (tenant, integration, external_event_id); a repeat returns the first."""
+        ...
+
+    def claim(self, ctx: TenantContext, integration_id: UUID, external_event_id: str) -> bool:
+        """accepted/dead_letter -> processed; False when already processed. Use in a transaction."""
         ...
 
     def mark(
@@ -68,7 +88,7 @@ class InboundEventStore(Protocol):
         status: str,
         failure_reason: str | None = None,
     ) -> None:
-        """Set processed, rejected or dead_letter."""
+        """Set dead_letter or rejected, only while the event is unfinished."""
         ...
 
 
@@ -93,8 +113,10 @@ class EventIngestionService:
         tickets: TicketRepository,
         audit: AuditSink,
         transaction: Callable[[], AbstractContextManager[object]] = nullcontext,
+        rejection_window: KeyValueStore | None = None,
     ) -> None:
         self._transaction = transaction
+        self._rejection_window = rejection_window
         self._authenticator = authenticator
         self._adapters = adapters
         self._inbound = inbound
@@ -109,11 +131,15 @@ class EventIngestionService:
             credential = self._authenticator.authenticate(request)
         except WebhookRejected as rejected:
             if rejected.credential is not None:
-                self._reject(
-                    _integration_context(rejected.credential, correlation_id),
-                    rejected.credential,
+                rejected_ctx = _integration_context(rejected.credential, correlation_id)
+                logger.warning(
+                    "webhook rejected reason=%s credential_id=%s correlation_id=%s",
                     rejected.reason,
+                    rejected.credential.credential_id,
+                    correlation_id,
                 )
+                if self._first_in_window(rejected_ctx, rejected.credential, rejected.reason):
+                    self._reject(rejected_ctx, rejected.credential, rejected.reason)
             else:
                 logger.warning(
                     "webhook rejected reason=%s correlation_id=%s", rejected.reason, correlation_id
@@ -140,7 +166,13 @@ class EventIngestionService:
             self._reject(ctx, credential, "invalid_event", detail=str(exc))
             raise EventValidationFailed(str(exc)) from None
 
-        stored = self._inbound.record(ctx, credential.integration_id, event, redact_mapping(raw))
+        body_hash = hashlib.sha256(request.body).digest()
+        stored = self._inbound.record(
+            ctx, credential.integration_id, event, redact_mapping(raw), body_hash
+        )
+        if stored.duplicate and not stored.same_payload:
+            self._reject(ctx, credential, "payload_mismatch")
+            raise Conflict("external_event_id was already used with a different body")
         if stored.duplicate:
             self._audit.record(
                 ctx,
@@ -164,12 +196,12 @@ class EventIngestionService:
     ) -> IngestionResult:
         detail = _event_detail(credential, event)
         try:
-            # The ticket, the processed mark and their audit events commit together.
+            # Claim, ticket and audit events commit together; a concurrent delivery that loses
+            # the claim does nothing (its own webhook.duplicate event is already recorded).
             with self._transaction():
+                if not self._inbound.claim(ctx, credential.integration_id, event.external_event_id):
+                    return IngestionResult(EventReceipt(receipt_id, ReceiptStatus.DUPLICATE), 200)
                 ticket = self._tickets.upsert_from_event(ctx, event) if event.ticket_id else None
-                self._inbound.mark(
-                    ctx, credential.integration_id, event.external_event_id, "processed"
-                )
                 self._audit.record(
                     ctx,
                     event_type="webhook.accepted",
@@ -222,6 +254,22 @@ class EventIngestionService:
             return IngestionResult(EventReceipt(receipt_id, ReceiptStatus.ACCEPTED), 202)
 
         return IngestionResult(EventReceipt(receipt_id, ReceiptStatus.ACCEPTED), 202)
+
+    def _first_in_window(
+        self, ctx: TenantContext, credential: WebhookCredential, reason: str
+    ) -> bool:
+        """True if this unauthenticated rejection should be audited (first in its window)."""
+        if self._rejection_window is None:
+            return True
+        key = tenant_key(ctx, "webhook_rejection", f"{credential.credential_id}.{reason}")
+        try:
+            first = self._rejection_window.set(
+                key, b"1", ex=REJECTION_AUDIT_WINDOW_SECONDS, nx=True
+            )
+        except Exception as exc:  # noqa: BLE001 - window store down: audit rather than drop
+            logger.error("webhook rejection window unavailable error=%s", type(exc).__name__)
+            return True
+        return bool(first)
 
     def _reject(
         self,

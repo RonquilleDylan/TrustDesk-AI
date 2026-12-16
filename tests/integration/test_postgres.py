@@ -232,19 +232,32 @@ def test_inbound_event_is_stored_once_and_can_be_dead_lettered(
     t1, _ = tenants
     store, ctx = PostgresInboundEventRepository(t1.app), _ctx(t1)
     event_ = _event(f"T-{uuid4()}")
-    first = store.record(ctx, t1.integration_id, event_, {"password": "[REDACTED]"})
-    second = store.record(ctx, t1.integration_id, event_, {})
-    assert not first.duplicate and second.duplicate
+    body_hash, other_hash = b"\x01" * 32, b"\x02" * 32
+    first = store.record(ctx, t1.integration_id, event_, {"password": "[REDACTED]"}, body_hash)
+    second = store.record(ctx, t1.integration_id, event_, {}, body_hash)
+    different = store.record(ctx, t1.integration_id, event_, {}, other_hash)
+    assert not first.duplicate and second.duplicate and second.same_payload
+    assert different.duplicate and not different.same_payload
     assert first.receipt_id == second.receipt_id
     store.mark(
         ctx, t1.integration_id, event_.external_event_id, "dead_letter", "processing_failed:X"
     )
-    with owner.connect() as conn:
-        row = conn.execute(
-            text("SELECT status, failure_reason FROM inbound_events WHERE receipt_id = :r"),
-            {"r": first.receipt_id},
-        ).one()
-    assert tuple(row) == ("dead_letter", "processing_failed:X")
+
+    def status() -> tuple[object, ...]:
+        with owner.connect() as conn:
+            return tuple(
+                conn.execute(
+                    text("SELECT status, failure_reason FROM inbound_events WHERE receipt_id = :r"),
+                    {"r": first.receipt_id},
+                ).one()
+            )
+
+    assert status() == ("dead_letter", "processing_failed:X")
+    # A dead-lettered event can be claimed once; a failed later attempt cannot undo the success.
+    assert store.claim(ctx, t1.integration_id, event_.external_event_id)
+    assert not store.claim(ctx, t1.integration_id, event_.external_event_id)
+    store.mark(ctx, t1.integration_id, event_.external_event_id, "dead_letter", "late_failure")
+    assert status() == ("processed", None)
 
 
 def test_credential_resolution_is_bound_to_the_logins_tenant(
@@ -352,6 +365,40 @@ def test_app_login_cannot_insert_audit_rows(tenants: tuple[TenantLogins, TenantL
             ),
             {"t": t1.tenant_id},
         )
+
+
+_APPEND = text(
+    "SELECT append_audit_event(:event_type, 'corr-append', 'it-agent', NULL, :outcome, NULL)"
+)
+
+
+@pytest.mark.parametrize(
+    "event_type,outcome",
+    [("forged.event", "success"), ("evidence.recorded", "success"), ("ticket.upserted", "nope")],
+)
+def test_app_login_can_only_append_allowlisted_audit_events(
+    tenants: tuple[TenantLogins, TenantLogins], event_type: str, outcome: str
+) -> None:
+    """ADR-0004 / FR-06: the API role's audit append is limited to the events it emits."""
+    t1, _ = tenants
+    before = read_chain(t1.app, t1.tenant_id)
+    with pytest.raises(DBAPIError, match="not allowed for this role"), t1.app.begin() as conn:
+        conn.execute(_APPEND, {"event_type": event_type, "outcome": outcome})
+    assert read_chain(t1.app, t1.tenant_id) == before
+
+
+def test_app_login_appends_allowlisted_event_into_its_own_tenant(
+    owner: Engine, tenants: tuple[TenantLogins, TenantLogins]
+) -> None:
+    t1, t2 = tenants
+    with t1.app.begin() as conn:
+        conn.execute(_APPEND, {"event_type": "ticket.upserted", "outcome": "success"})
+    with owner.connect() as conn:
+        rows = conn.execute(
+            text("SELECT tenant_id FROM audit_events WHERE correlation_id = 'corr-append'")
+        ).all()
+    assert {r.tenant_id for r in rows} == {t1.tenant_id}
+    assert verify_chain(read_chain(t1.app, t1.tenant_id)).valid
 
 
 def test_tampering_by_a_privileged_user_is_detected(

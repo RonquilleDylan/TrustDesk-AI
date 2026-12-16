@@ -18,6 +18,8 @@ real passkeys arrive in Sprint 2.
    login; audit events are appended only through the `trustdesk_audit_writer` login
    (`trustdesk_audit_login`), so the API role still cannot insert, update or delete audit rows
    (ADR-0001). Both logins are bound to one tenant in `tenant_database_roles`.
+   *Amended by ADR-0004:* inside a business transaction the app login appends allowlisted events
+   through `append_audit_event()`; the audit login remains the path outside such transactions.
 3. **Audit hashing stays in the database.** `audit_events_set_hash()` assigns `chain_pos`,
    `prev_hash` and `hash` under a per-tenant advisory lock. `audit/chain.py` reproduces the exact
    canonical form so the chain can be verified offline (`scripts/verify_audit_chain.py`).
@@ -36,14 +38,14 @@ real passkeys arrive in Sprint 2.
 - State changes and their audit events commit in one transaction on the app login (review
   CR-001). Migration 0003 adds the SECURITY DEFINER function `append_audit_event`, the only audit
   write the app role may make: it takes the tenant from `trustdesk_current_tenant_id()`, never
-  from the caller, and can only insert (the chain trigger still computes the hash). Audit writes
-  outside such a transaction still use the dedicated audit login.
+  from the caller, and can only insert (the chain trigger still computes the hash). Migration
+  0004 limits it to allowlisted event types and outcomes (ADR-0004). Audit writes outside such a
+  transaction still use the dedicated audit login.
 - The audited correlation ID is always server-generated (review CR-007); a client-sent
   `X-Correlation-Id` is echoed untrusted as `X-Client-Trace-Id` and never audited.
 - Removing events from the end of a chain is not detectable from the rows alone; the audit-tail
   checkpoint proposed for S1-06 is still pending ratification.
-- Webhook rejections are audited in the credential's tenant before the signature is verified, so
-  a sender that knows a credential ID can add rejection events to that tenant's log. Rate limiting
-  is a follow-up.
+- Webhook rejections before the signature is verified are audited at most once per credential and
+  reason per minute, and always logged (ADR-0004, review FR-02).
 - `POST /v1/authorizations` never issues a grant: evidence is always invalid and detectors are
   `unavailable` in Sprint 1; a GRANTED decision from any engine is converted to BLOCKED.

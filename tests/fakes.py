@@ -6,7 +6,8 @@ tests/contracts run against both the fakes and, later, the real implementations.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from itertools import product
@@ -107,11 +108,22 @@ class InMemoryInboundRecord:
     receipt_id: UUID
     status: str
     duplicate: bool
+    same_payload: bool = True
 
 
 class InMemoryInboundEventStore:
     def __init__(self) -> None:
         self.events: dict[tuple[UUID, UUID, str], dict[str, object]] = {}
+
+    @contextmanager
+    def transaction(self) -> Iterator[None]:
+        """Roll this store back on error, as the PostgreSQL processing transaction would."""
+        snapshot = {key: dict(value) for key, value in self.events.items()}
+        try:
+            yield
+        except BaseException:
+            self.events = snapshot
+            raise
 
     def record(
         self,
@@ -119,19 +131,34 @@ class InMemoryInboundEventStore:
         integration_id: UUID,
         event: NormalizedEvent,
         payload: Mapping[str, object],
+        payload_hash: bytes,
     ) -> InMemoryInboundRecord:
         key = (require_context(ctx).tenant_id, integration_id, event.external_event_id)
         existing = self.events.get(key)
         if existing is not None:
-            return InMemoryInboundRecord(existing["receipt_id"], str(existing["status"]), True)  # type: ignore[arg-type]
+            return InMemoryInboundRecord(
+                existing["receipt_id"],  # type: ignore[arg-type]
+                str(existing["status"]),
+                True,
+                existing["payload_hash"] == payload_hash,
+            )
         receipt = uuid4()
         self.events[key] = {
             "receipt_id": receipt,
             "status": "accepted",
             "payload": dict(payload),
+            "payload_hash": payload_hash,
             "failure_reason": None,
         }
         return InMemoryInboundRecord(receipt, "accepted", False)
+
+    def claim(self, ctx: TenantContext, integration_id: UUID, external_event_id: str) -> bool:
+        key = (require_context(ctx).tenant_id, integration_id, external_event_id)
+        if self.events[key]["status"] not in ("accepted", "dead_letter"):
+            return False
+        self.events[key]["status"] = "processed"
+        self.events[key]["failure_reason"] = None
+        return True
 
     def mark(
         self,
@@ -142,6 +169,8 @@ class InMemoryInboundEventStore:
         failure_reason: str | None = None,
     ) -> None:
         key = (require_context(ctx).tenant_id, integration_id, external_event_id)
+        if self.events[key]["status"] not in ("accepted", "dead_letter"):
+            return  # like PostgreSQL: never overwrite a processed event
         self.events[key]["status"] = status
         self.events[key]["failure_reason"] = failure_reason
 

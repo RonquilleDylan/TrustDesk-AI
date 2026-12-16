@@ -17,6 +17,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.responses import Response
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from core.errors import (
     AuthenticationFailed,
@@ -81,8 +82,78 @@ def problem(
     )
 
 
+# Every request body is capped before it is buffered or parsed, and before authentication runs
+# (review FR-03). 64 KiB is the largest body any route accepts (webhooks); JSON routes need far
+# less, and their models cap each field.
+MAX_REQUEST_BODY_BYTES = 64 * 1024
+
+
+class _BodyTooLarge(StarletteHTTPException):
+    """Raised while the body is read. An HTTPException, so FastAPI's body parser re-raises it
+    instead of turning it into a 400 parse error."""
+
+    def __init__(self) -> None:
+        super().__init__(413, "request body is too large")
+
+
+class BodySizeLimitMiddleware:
+    """Reject bodies over max_bytes with 413, by Content-Length or by counting the stream."""
+
+    def __init__(self, app: ASGIApp, max_bytes: int = MAX_REQUEST_BODY_BYTES) -> None:
+        self.app = app
+        self.max_bytes = max_bytes
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        request = Request(scope)
+        declared = request.headers.get("content-length")
+        if declared is not None:
+            if not declared.isdigit():
+                await problem(request, 400, "bad-request", "invalid Content-Length")(
+                    scope, receive, send
+                )
+                return
+            if int(declared) > self.max_bytes:
+                await self._too_large(request, scope, receive, send)
+                return
+
+        received = 0
+        started = False
+
+        async def limited_receive() -> Message:
+            nonlocal received
+            message = await receive()
+            if message["type"] == "http.request":
+                received += len(message.get("body", b""))
+                if received > self.max_bytes:
+                    raise _BodyTooLarge()
+            return message
+
+        async def tracking_send(message: Message) -> None:
+            nonlocal started
+            if message["type"] == "http.response.start":
+                started = True
+            await send(message)
+
+        try:
+            await self.app(scope, limited_receive, tracking_send)
+        except _BodyTooLarge:
+            if started:
+                raise
+            await self._too_large(request, scope, receive, send)
+
+    @staticmethod
+    async def _too_large(request: Request, scope: Scope, receive: Receive, send: Send) -> None:
+        await problem(request, 413, "too-large", "request body is too large")(scope, receive, send)
+
+
 def install(app: FastAPI) -> None:
-    """Register the correlation middleware and every exception handler."""
+    """Register the correlation middleware, the body size limit and every exception handler."""
+
+    # Added first so it runs inside the correlation middleware and its 413 carries the ID.
+    app.add_middleware(BodySizeLimitMiddleware)
 
     @app.middleware("http")
     async def assign_correlation_id(
@@ -139,6 +210,8 @@ def install(app: FastAPI) -> None:
     @app.exception_handler(StarletteHTTPException)
     async def _http(request: Request, exc: StarletteHTTPException) -> JSONResponse:
         status = exc.status_code
+        if isinstance(exc, _BodyTooLarge):
+            return problem(request, 413, "too-large", "request body is too large")
         return problem(request, status, f"http-{status}", _TITLES.get(status, "error").lower())
 
     @app.exception_handler(Exception)

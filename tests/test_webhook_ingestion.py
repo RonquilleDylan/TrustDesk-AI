@@ -380,3 +380,80 @@ def test_mock_adapter_keeps_no_ticket_cache(h: Harness) -> None:
     assert not vars(adapter)
     with pytest.raises(NotFound):
         adapter.fetch_ticket("T-100")
+
+
+# FR-02 (ADR-0004): unauthenticated rejections are always logged but audited once per window.
+def test_repeated_bad_signatures_are_audited_once_per_window_and_always_logged(
+    h: Harness, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.WARNING, logger="trustdesk.ingestion"):
+        for _ in range(5):
+            response: Any = h.signed_post(ticket_event(), signature="0" * 64)
+            assert response.status_code == 401
+    assert len(_rejections(h)) == 1
+    assert caplog.text.count("webhook rejected reason=invalid_signature") == 5
+    # The window key expires after REJECTION_AUDIT_WINDOW_SECONDS (the fake store has no TTL).
+    expired = [k for k in h.kv.data if ":webhook_rejection:" in k]
+    assert len(expired) == 1 and str(h.a.tenant_id) in expired[0]
+    h.kv.delete(*expired)
+    h.signed_post(ticket_event(), signature="0" * 64)
+    assert len(_rejections(h)) == 2
+
+
+def test_post_signature_rejections_are_always_audited(h: Harness) -> None:
+    for _ in range(3):
+        response: Any = h.signed_post(b"not json")
+        assert response.status_code == 422
+    assert len(_rejections(h)) == 3
+
+
+def test_rejection_is_audited_when_the_window_store_is_down(
+    h: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def down(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("redis unavailable")
+
+    monkeypatch.setattr(h.kv, "set", down)
+    for _ in range(2):
+        h.signed_post(ticket_event(), signature="0" * 64)
+    assert len(_rejections(h)) == 2
+
+
+# FR-05 (ADR-0004): a replay must carry the stored body, and processing is claimed once.
+def test_replay_with_a_different_body_is_409_audited_and_changes_nothing(h: Harness) -> None:
+    first: Any = h.signed_post(ticket_event(external_event_id="evt-x"))
+    assert first.status_code == 202
+    (before,) = _tickets(h)
+    changed: Any = h.signed_post(ticket_event(external_event_id="evt-x", employee="EMP-1002"))
+    assert changed.status_code == 409
+    assert changed.headers["content-type"].startswith("application/problem+json")
+    (rejection,) = _rejections(h)
+    assert rejection.detail["reason"] == "payload_mismatch"
+    (after,) = _tickets(h)
+    assert after == before
+
+
+def test_delivery_that_loses_the_claim_does_not_process_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    h = Harness(tickets=_FlakyTickets(failures=1))
+    assert h.signed_post(ticket_event()).status_code == 202  # type: ignore[attr-defined]
+    assert next(iter(h.inbound.events.values()))["status"] == "dead_letter"
+
+    def claimed_elsewhere(*args: Any, **kwargs: Any) -> bool:
+        return False  # another worker processed the event between record() and claim()
+
+    monkeypatch.setattr(h.inbound, "claim", claimed_elsewhere)
+    retry: Any = h.signed_post(ticket_event())
+    assert retry.status_code == 200 and retry.json()["status"] == "duplicate"
+    assert _tickets(h) == []
+    types = [e.event_type for e in h.audit.chain(h.ctx(h.a))]
+    assert "webhook.accepted" not in types and types[-1] == "webhook.duplicate"
+
+
+def test_late_dead_letter_mark_never_overwrites_processed(h: Harness) -> None:
+    h.signed_post(ticket_event())
+    stored = next(iter(h.inbound.events.values()))
+    assert stored["status"] == "processed"
+    h.inbound.mark(h.ctx(h.a), h.a.credential.integration_id, "evt-1", "dead_letter", "late")
+    assert stored["status"] == "processed"

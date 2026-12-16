@@ -1,6 +1,9 @@
 """PostgreSQL audit sink (S1-06).
 
-Events are appended through the audit-writer login; the BEFORE INSERT trigger
+Inside a state change's transaction (database.transaction), events are appended on that
+transaction's application-login connection through append_audit_event() (migration 0003/0004,
+ADR-0004), so the change and its event commit together. Outside a transaction, events are
+appended through the dedicated audit-writer login. Either way the BEFORE INSERT trigger
 audit_events_set_hash() assigns chain_pos, prev_hash and hash under a per-tenant advisory lock,
 so concurrent writers produce one consistent chain (AC04). UPDATE, DELETE and TRUNCATE are
 rejected by triggers for every role (S1-04 AC04). Reads use the application login.
@@ -47,9 +50,11 @@ def _record(row: Any) -> ChainRecord:
 class PostgresAuditSink:
     """AuditSink and AuditReader over audit_events."""
 
-    def __init__(self, writer: Engine, reader: Engine) -> None:
-        self._writer = writer
-        self._reader = reader
+    def __init__(self, audit_login_engine: Engine, app_engine: Engine) -> None:
+        # app_engine must be the engine the state-changing repositories use: an audit event is
+        # written in the same transaction only when that engine has one open.
+        self._audit_login = audit_login_engine
+        self._app = app_engine
 
     def record(
         self,
@@ -71,7 +76,7 @@ class PostgresAuditSink:
             "outcome": outcome,
             "detail": json.dumps(prepare_detail(detail), ensure_ascii=False),
         }
-        shared = active_connection(self._reader)
+        shared = active_connection(self._app)
         if shared is not None:
             # Same transaction as the state change: commits or rolls back with it (invariant 6).
             row = shared.execute(
@@ -85,7 +90,7 @@ class PostgresAuditSink:
                 params,
             ).one()
             return to_audit_event(_record(row))
-        with self._writer.begin() as conn:
+        with self._audit_login.begin() as conn:
             row = conn.execute(
                 text(
                     f"""
@@ -103,7 +108,7 @@ class PostgresAuditSink:
     def list_by_correlation(self, ctx: TenantContext, correlation_id: str) -> Sequence[AuditEvent]:
         """Every event of ctx's tenant with this correlation ID, in chain order."""
         tenant = require_context(ctx).tenant_id
-        with connect(self._reader, write=False) as conn:
+        with connect(self._app, write=False) as conn:
             rows = conn.execute(
                 text(
                     f"SELECT {_COLUMNS} FROM audit_events WHERE tenant_id = :tenant_id "  # noqa: S608 - fixed column list; values are bound parameters
@@ -116,7 +121,7 @@ class PostgresAuditSink:
     def list_events(self, ctx: TenantContext, query: AuditQuery) -> Sequence[AuditEvent]:
         """Filtered page of ctx's tenant chain, after query.after_pos."""
         tenant = require_context(ctx).tenant_id
-        with connect(self._reader, write=False) as conn:
+        with connect(self._app, write=False) as conn:
             rows = conn.execute(
                 text(
                     f"""

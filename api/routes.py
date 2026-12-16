@@ -29,6 +29,7 @@ from api.schemas import (
     EventReceiptOut,
     HealthOut,
     RiskState,
+    SafeStr,
     VerificationCreate,
     VerificationOut,
 )
@@ -178,7 +179,7 @@ async def ingest_event(
 def lookup_users(
     ctx: ContextDep,
     services: ServicesDep,
-    query: Annotated[str, Query(min_length=2, max_length=128)],
+    query: Annotated[SafeStr, Query(min_length=2, max_length=128)],
     limit: Annotated[int, Query(ge=1, le=MAX_DIRECTORY_RESULTS)] = 10,
 ) -> DirectoryPage:
     """Directory lookup resolves a claim; it is not identity proof. Minimized fields only."""
@@ -212,7 +213,7 @@ def lookup_users(
 def list_methods(
     ctx: ContextDep,
     services: ServicesDep,
-    user_id: Annotated[str, Path(alias="id", max_length=128)],
+    user_id: Annotated[SafeStr, Path(alias="id", max_length=128)],
 ) -> AuthMethodPage:
     """Enrolled, unrevoked methods of one identity (by immutable directory ID)."""
     require(ctx, AGENT_ROLES)
@@ -391,7 +392,7 @@ def list_audit_events(
     ctx: ContextDep,
     services: ServicesDep,
     correlation_id_filter: Annotated[
-        str | None, Query(alias="correlation_id", max_length=64)
+        SafeStr | None, Query(alias="correlation_id", max_length=64)
     ] = None,
     ticket_id: Annotated[UUID | None, Query()] = None,
     since: Annotated[datetime | None, Query()] = None,

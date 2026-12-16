@@ -17,8 +17,8 @@ The baseline proposes multi-tenancy for reuse but notes single-tenant may suit a
 ## Consequences
 - Small ongoing cost: composite keys and an extra parameter everywhere.
 - Avoids a late retrofit and keeps the cross-tenant negative tests meaningful.
-- Service writer roles are separate from `trustdesk_app`: evidence, approvals, grants, audit events, credentials, and agent roles are not writable by the API role.
-- Grant consumption is exposed as a single-use function. Audit hashes and previous-hash links are generated in the database; the API role cannot insert audit rows.
+- Service writer roles are separate from `trustdesk_app`: evidence, approvals, grants, audit events, credentials, and agent roles are not writable by the API role (audit events: see ADR-0004).
+- Grant consumption is exposed as a single-use function. Audit hashes and previous-hash links are generated in the database; the API role cannot insert audit rows. *(Amended by ADR-0004: the API role may append allowlisted event types through `append_audit_event()`; it still cannot insert, update or delete rows directly.)*
 
 ## Open items this does not settle
 - Enrollment bootstrap method (trusted session vs. approved re-proofing) for the lab and for a pilot.

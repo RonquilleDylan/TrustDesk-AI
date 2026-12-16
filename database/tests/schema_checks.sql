@@ -197,11 +197,33 @@ BEGIN
     RAISE EXCEPTION 'CHECK FAILED: grant accepted an unsupported operation';
   EXCEPTION WHEN check_violation THEN NULL;
   END;
-  -- Valid evidence must be backed by a challenge consumed before expiry (evidence_guard).
+  -- Valid evidence must be a passkey assertion (migration 0004, invariant 1): only webauthn may be
+  -- valid, it needs the challenge and the credential, and the challenge must be consumed before
+  -- expiry (evidence_guard).
   INSERT INTO challenges (tenant_id, verification_id, method, challenge_hash, expires_at, consumed_at)
-  VALUES (t1, vs, 'passkey', '\x04', now() + interval '5 minutes', now()) RETURNING challenge_id INTO ch1;
-  INSERT INTO evidence (tenant_id, verification_id, challenge_id, method, result, user_verified)
-  VALUES (t1, vs, ch1, 'passkey', 'valid', true);
+  VALUES (t1, vs, 'webauthn', '\x04', now() + interval '5 minutes', now()) RETURNING challenge_id INTO ch1;
+  INSERT INTO credentials (tenant_id, credential_id, identity_id, public_key, enrolled_via)
+  VALUES (t1, '\x05', i1, '\x06', 'test');
+  BEGIN
+    INSERT INTO evidence (tenant_id, verification_id, challenge_id, credential_id, method, result)
+    VALUES (t1, vs, ch1, '\x05', 'voice_match', 'valid');
+    RAISE EXCEPTION 'CHECK FAILED: evidence accepted an unknown method';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO evidence (tenant_id, verification_id, challenge_id, credential_id, method, result)
+    VALUES (t1, vs, ch1, '\x05', 'federated_oidc', 'valid');
+    RAISE EXCEPTION 'CHECK FAILED: non-passkey evidence was accepted as valid';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO evidence (tenant_id, verification_id, challenge_id, method, result)
+    VALUES (t1, vs, ch1, 'webauthn', 'valid');
+    RAISE EXCEPTION 'CHECK FAILED: valid passkey evidence was accepted without a credential';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  INSERT INTO evidence (tenant_id, verification_id, challenge_id, credential_id, method, result, user_verified)
+  VALUES (t1, vs, ch1, '\x05', 'webauthn', 'valid', true);
   -- approvals_guard: only an active security_approver may approve.
   BEGIN
     INSERT INTO approvals (tenant_id, operation_id, approver_agent_id, decision)
@@ -354,10 +376,35 @@ BEGIN
     RAISE EXCEPTION 'CHECK FAILED: application role could forge evidence';
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
+  -- append_audit_event (migrations 0003, 0004): allowlisted events only, in the bound tenant.
+  PERFORM append_audit_event('verification.created', 'corr-append', 'check-agent',
+    'verification:check', 'success', CAST('{}' AS jsonb));
+  BEGIN
+    PERFORM append_audit_event('forged.event', 'corr-append', 'check-agent', NULL, 'success', NULL);
+    RAISE EXCEPTION 'CHECK FAILED: append_audit_event accepted an unknown event type';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM NOT LIKE 'audit event type is not allowed for this role' THEN RAISE; END IF;
+  END;
+  BEGIN
+    PERFORM append_audit_event('verification.created', 'corr-append', 'check-agent', NULL, 'tampered', NULL);
+    RAISE EXCEPTION 'CHECK FAILED: append_audit_event accepted an unknown outcome';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM NOT LIKE 'audit outcome is not allowed for this role' THEN RAISE; END IF;
+  END;
+  SET LOCAL ROLE trustdesk_evidence_writer;
+  BEGIN
+    PERFORM append_audit_event('verification.created', 'corr-append', 'check-agent', NULL, 'success', NULL);
+    RAISE EXCEPTION 'CHECK FAILED: a role other than the application role could call append_audit_event';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
   RESET ROLE;
 
   SELECT count(*) INTO n FROM audit_events WHERE tenant_id = t1;
-  IF n <> 3 THEN RAISE EXCEPTION 'CHECK FAILED: expected 3 audit rows, found %', n; END IF;
+  IF n <> 4 THEN RAISE EXCEPTION 'CHECK FAILED: expected 4 audit rows, found %', n; END IF;
+  IF NOT EXISTS (SELECT 1 FROM audit_events WHERE tenant_id = t1 AND correlation_id = 'corr-append'
+                 AND hash IS NOT NULL AND prev_hash IS NOT NULL) THEN
+    RAISE EXCEPTION 'CHECK FAILED: appended event is not in the bound tenant chain';
+  END IF;
 END
 $$;
 

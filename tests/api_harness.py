@@ -128,7 +128,13 @@ class Harness:
                 self.verification_repo, policy or Sprint1PolicyEngine(), self.audit, self.clock
             ),
             ingestion=EventIngestionService(
-                webhook, adapters, self.inbound, self.tickets, self.audit
+                webhook,
+                adapters,
+                self.inbound,
+                self.tickets,
+                self.audit,
+                transaction=self.inbound.transaction,
+                rejection_window=self.kv,
             ),
             adapters=adapters,
             clock=self.clock,

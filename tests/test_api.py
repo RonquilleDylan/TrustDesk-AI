@@ -458,3 +458,86 @@ def test_unknown_ticket_or_employee_is_404(h: Harness) -> None:
     _assert_problem(_create(h, key="idem-noticket"), 404)
     _ingest(h, employee=None, operation=None)
     _assert_problem(_create(h, key="idem-noemp", employee_id="EMP-9999"), 404)
+
+
+# FR-03 (ADR-0004): request bodies are capped before authentication and before parsing.
+def test_oversized_unauthenticated_body_is_413_with_correlation_id(h: Harness) -> None:
+    response = h.client.post(
+        "/v1/verifications",
+        content=b"{" + b" " * (1024 * 1024) + b"}",
+        headers={"Content-Type": "application/json"},
+    )
+    _assert_problem(response, 413)
+    assert h.audit.chain(h.ctx(h.a)) == []
+
+
+def test_oversized_chunked_body_is_rejected(h: Harness) -> None:
+    def chunks() -> Any:
+        for _ in range(100):
+            yield b" " * 1024
+
+    response = h.client.post(
+        "/v1/verifications",
+        content=chunks(),
+        headers={
+            **h.headers(h.a, idempotency_key="idem-chunked"),
+            "Content-Type": "application/json",
+        },
+    )
+    _assert_problem(response, 413)
+
+
+def test_malformed_content_length_is_400(h: Harness) -> None:
+    response = h.client.post(
+        "/v1/verifications",
+        content=b"{}",
+        headers={**h.headers(h.a, idempotency_key="idem-cl"), "Content-Length": "12abc"},
+    )
+    _assert_problem(response, 400)
+
+
+def test_body_at_the_limit_is_not_rejected_for_size(h: Harness) -> None:
+    _ingest(h)
+    response = _create(h, communication_session="s" * 100)
+    assert response.status_code == 201, response.text
+
+
+# FR-04 (ADR-0004): control characters in agent API text inputs are a 422, not a 500.
+@pytest.mark.parametrize("bad", ["\\u0000", "\\u001b[2J", "\\u007f", "\\ud800"])
+def test_control_characters_in_verification_input_are_422(h: Harness, bad: str) -> None:
+    _ingest(h)
+    # Sent as raw JSON escapes: a lone surrogate cannot be encoded by the client otherwise.
+    body = (
+        '{"ticket_id": "T-1' + bad + '", "employee_id": "EMP-1001", "operation": "password_reset"}'
+    ).encode()
+    response = h.client.post(
+        "/v1/verifications",
+        content=body,
+        headers={**h.headers(h.a, idempotency_key="idem-ctl"), "Content-Type": "application/json"},
+    )
+    _assert_problem(response, 422)
+    assert h.verification_repo._items == {}
+
+
+def test_nul_in_operation_id_is_422(h: Harness) -> None:
+    _ingest(h)
+    vid = _create(h).json()["verification_id"]
+    response = h.client.post(
+        "/v1/authorizations",
+        json={"verification_id": vid, "operation_id": "op\x00-1"},
+        headers=h.headers(h.a, idempotency_key="idem-authz-nul"),
+    )
+    _assert_problem(response, 422)
+
+
+def test_nul_in_directory_query_and_path_is_422(h: Harness) -> None:
+    query = h.client.get("/v1/users", params={"query": "Bla\x00ke"}, headers=h.headers(h.a))
+    _assert_problem(query, 422)
+    path = h.client.get("/v1/users/dir-0000%001/methods", headers=h.headers(h.a))
+    _assert_problem(path, 422)
+    audit = h.client.get(
+        "/v1/audit/events",
+        params={"correlation_id": "corr\x00x"},
+        headers=h.headers(h.a, Role.AUDITOR),
+    )
+    _assert_problem(audit, 422)

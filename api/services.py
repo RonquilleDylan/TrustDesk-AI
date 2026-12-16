@@ -116,6 +116,7 @@ def build_postgres_services(
             tickets,
             audit,
             transaction=app_transaction,
+            rejection_window=kv_store,
         ),
         adapters=adapters,
         clock=clock,

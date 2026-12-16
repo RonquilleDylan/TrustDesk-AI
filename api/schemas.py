@@ -6,9 +6,25 @@ allowed-methods list is rejected instead of silently carried along (S1-12 AC06).
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, Field
+from typing import Annotated
+
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from core.models import OperationType
+
+
+def _reject_unsafe_characters(value: str) -> str:
+    """Reject NUL and other control characters and lone surrogates (review FR-04).
+
+    PostgreSQL text and jsonb cannot store NUL; rejecting them here gives a 422 instead of a 500.
+    """
+    if any(ch < " " or ch == "\x7f" or "\ud800" <= ch <= "\udfff" for ch in value):
+        raise ValueError("must not contain control or invalid characters")
+    return value
+
+
+# Every client string that can reach the database is declared with this type.
+SafeStr = Annotated[str, AfterValidator(_reject_unsafe_characters)]
 
 
 class StrictModel(BaseModel):
@@ -16,15 +32,15 @@ class StrictModel(BaseModel):
 
 
 class VerificationCreate(StrictModel):
-    ticket_id: str = Field(min_length=1, max_length=128)
-    employee_id: str = Field(min_length=1, max_length=64)
+    ticket_id: SafeStr = Field(min_length=1, max_length=128)
+    employee_id: SafeStr = Field(min_length=1, max_length=64)
     operation: OperationType
-    communication_session: str | None = Field(default=None, max_length=128)
+    communication_session: SafeStr | None = Field(default=None, max_length=128)
 
 
 class AuthorizationRequest(StrictModel):
-    verification_id: str = Field(min_length=1, max_length=64)
-    operation_id: str = Field(min_length=1, max_length=64)
+    verification_id: SafeStr = Field(min_length=1, max_length=64)
+    operation_id: SafeStr = Field(min_length=1, max_length=64)
 
 
 class RiskState(BaseModel):

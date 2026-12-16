@@ -2,8 +2,11 @@
 
 Two logins are used, matching ADR-0001 and ADR-0002:
   * the application login (group role trustdesk_app) for tenant-owned reads and writes;
-  * the audit-writer login (group role trustdesk_audit_writer), the only one that may append
-    audit events. The API role cannot insert audit rows.
+  * the audit-writer login (group role trustdesk_audit_writer) for audit events written outside
+    a state change's transaction.
+The API role cannot INSERT, UPDATE or DELETE audit rows directly; it may append an allowlisted
+event through the SECURITY DEFINER function append_audit_event() in the same transaction as the
+state change it records (ADR-0004).
 Each login is bound to exactly one tenant by trustdesk_private.tenant_database_roles, and row-level
 security uses that binding, so every query is tenant-scoped twice: by the explicit tenant_id
 predicate in the repository and by RLS.

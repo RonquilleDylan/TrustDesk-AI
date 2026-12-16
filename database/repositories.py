@@ -237,6 +237,8 @@ class InboundRecord:
     receipt_id: UUID
     status: str
     duplicate: bool
+    # False only for a duplicate whose stored body hash differs from this delivery's.
+    same_payload: bool = True
 
 
 class PostgresInboundEventRepository:
@@ -251,6 +253,7 @@ class PostgresInboundEventRepository:
         integration_id: UUID,
         event: NormalizedEvent,
         payload: Mapping[str, object],
+        payload_hash: bytes,
     ) -> InboundRecord:
         """Insert once per (tenant, integration, external_event_id); a repeat returns the first."""
         tenant = require_context(ctx).tenant_id
@@ -260,15 +263,16 @@ class PostgresInboundEventRepository:
             "vendor": event.source_vendor,
             "external_event_id": event.external_event_id,
             "payload": json.dumps(payload),
+            "payload_hash": payload_hash,
         }
         with connect(self._engine, write=True) as conn:
             created = conn.execute(
                 text(
                     """
                     INSERT INTO inbound_events (tenant_id, integration_id, source_vendor,
-                        external_event_id, payload)
+                        external_event_id, payload, payload_hash)
                     VALUES (:tenant_id, :integration_id, :vendor, :external_event_id,
-                        CAST(:payload AS jsonb))
+                        CAST(:payload AS jsonb), :payload_hash)
                     ON CONFLICT (tenant_id, integration_id, external_event_id) DO NOTHING
                     RETURNING receipt_id, status
                     """
@@ -279,13 +283,44 @@ class PostgresInboundEventRepository:
                 return InboundRecord(created.receipt_id, created.status, duplicate=False)
             existing = conn.execute(
                 text(
-                    "SELECT receipt_id, status FROM inbound_events WHERE tenant_id = :tenant_id "
+                    "SELECT receipt_id, status, payload_hash FROM inbound_events "
+                    "WHERE tenant_id = :tenant_id "
                     "AND integration_id = :integration_id "
                     "AND external_event_id = :external_event_id"
                 ),
                 params,
             ).one()
-        return InboundRecord(existing.receipt_id, existing.status, duplicate=True)
+        stored_hash = existing.payload_hash
+        same = stored_hash is None or bytes(stored_hash) == payload_hash
+        return InboundRecord(
+            existing.receipt_id, existing.status, duplicate=True, same_payload=same
+        )
+
+    def claim(self, ctx: TenantContext, integration_id: UUID, external_event_id: str) -> bool:
+        """Mark an unfinished event processed; False if it is already processed (or in flight).
+
+        Run inside the processing transaction: the row lock makes a concurrent redelivery wait,
+        then see 'processed' and skip; a rollback leaves the event unfinished for a retry.
+        """
+        tenant = require_context(ctx).tenant_id
+        with connect(self._engine, write=True) as conn:
+            row = conn.execute(
+                text(
+                    """
+                    UPDATE inbound_events SET status = 'processed', failure_reason = NULL
+                    WHERE tenant_id = :tenant_id AND integration_id = :integration_id
+                      AND external_event_id = :external_event_id
+                      AND status IN ('accepted', 'dead_letter')
+                    RETURNING receipt_id
+                    """
+                ),
+                {
+                    "tenant_id": tenant,
+                    "integration_id": integration_id,
+                    "external_event_id": external_event_id,
+                },
+            ).one_or_none()
+        return row is not None
 
     def mark(
         self,
@@ -295,7 +330,10 @@ class PostgresInboundEventRepository:
         status: str,
         failure_reason: str | None = None,
     ) -> None:
-        """Set processed, rejected or dead_letter (with a safe failure reason)."""
+        """Set dead_letter (or rejected) with a safe reason, only while the event is unfinished.
+
+        Never overwrites 'processed', so a failed concurrent attempt cannot undo a success.
+        """
         tenant = require_context(ctx).tenant_id
         with connect(self._engine, write=True) as conn:
             conn.execute(
@@ -304,6 +342,7 @@ class PostgresInboundEventRepository:
                     UPDATE inbound_events SET status = :status, failure_reason = :reason
                     WHERE tenant_id = :tenant_id AND integration_id = :integration_id
                       AND external_event_id = :external_event_id
+                      AND status IN ('accepted', 'dead_letter')
                     """
                 ),
                 {
