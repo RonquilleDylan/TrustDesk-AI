@@ -36,7 +36,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if url.startswith("postgresql://"):
         url = "postgresql+psycopg://" + url.removeprefix("postgresql://")
-    engine = create_engine(url)
+    engine = create_engine(url, hide_parameters=True)
     try:
         result = verify_chain(read_chain(engine, args.tenant))
     finally:

@@ -33,10 +33,13 @@ real passkeys arrive in Sprint 2.
    the foreign keys are filled only when the claim resolves to exactly one row.
 
 ## Consequences and known gaps
-- A state change and its audit event are written in separate transactions (two logins). If the
-  audit write fails, the request fails with 500 but the state change is already committed. A
-  transactional outbox (or a SECURITY DEFINER append function callable by the app role) should
-  close this before Sprint 2 sensitive operations.
+- State changes and their audit events commit in one transaction on the app login (review
+  CR-001). Migration 0003 adds the SECURITY DEFINER function `append_audit_event`, the only audit
+  write the app role may make: it takes the tenant from `trustdesk_current_tenant_id()`, never
+  from the caller, and can only insert (the chain trigger still computes the hash). Audit writes
+  outside such a transaction still use the dedicated audit login.
+- The audited correlation ID is always server-generated (review CR-007); a client-sent
+  `X-Correlation-Id` is echoed untrusted as `X-Client-Trace-Id` and never audited.
 - Removing events from the end of a chain is not detectable from the rows alone; the audit-tail
   checkpoint proposed for S1-06 is still pending ratification.
 - Webhook rejections are audited in the credential's tenant before the signature is verified, so

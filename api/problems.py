@@ -31,6 +31,7 @@ from core.errors import (
 logger = logging.getLogger("trustdesk.api")
 
 CORRELATION_HEADER = "X-Correlation-Id"
+CLIENT_TRACE_HEADER = "X-Client-Trace-Id"
 PROBLEM_MEDIA_TYPE = "application/problem+json"
 _PROBLEM_BASE = "urn:trustdesk:problem:"
 # Callers may pass their own correlation ID for tracing; anything else is replaced.
@@ -87,12 +88,16 @@ def install(app: FastAPI) -> None:
     async def assign_correlation_id(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
+        # The audited correlation ID is always server-generated, so a caller cannot add events to
+        # another request's sequence. A well-formed client value is kept only as an untrusted
+        # trace field, echoed back and never written to audit.
         supplied = request.headers.get(CORRELATION_HEADER, "")
-        request.state.correlation_id = (
-            supplied if _CORRELATION.fullmatch(supplied) else f"corr-{uuid.uuid4()}"
-        )
+        request.state.client_trace_id = supplied if _CORRELATION.fullmatch(supplied) else None
+        request.state.correlation_id = f"corr-{uuid.uuid4()}"
         response = await call_next(request)
         response.headers[CORRELATION_HEADER] = request.state.correlation_id
+        if request.state.client_trace_id is not None:
+            response.headers[CLIENT_TRACE_HEADER] = request.state.client_trace_id
         return response
 
     @app.exception_handler(AuthenticationFailed)

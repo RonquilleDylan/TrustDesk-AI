@@ -9,9 +9,10 @@ info:
     they never produce an authorization grant.
 
     Every error response is an RFC 9457 Problem (application/problem+json) carrying the request's
-    correlation_id. Clients may send X-Correlation-Id (8-64 characters of [A-Za-z0-9_.:-]); any other
-    value is replaced by a server-generated ID. The X-Correlation-Id response header always carries
-    the ID used. Endpoints listed with a 501 response are part of the contract but not built in
+    correlation_id. The correlation ID is always server-generated and is the one written to audit;
+    the X-Correlation-Id response header carries it. A client-sent X-Correlation-Id (8-64
+    characters of [A-Za-z0-9_.:-]) is never used for audit; it is echoed back untrusted in
+    X-Client-Trace-Id. Endpoints listed with a 501 response are part of the contract but not built in
     Sprint 1; they never report a simulated success.
 servers:
   - url: https://trustdesk.example.internal

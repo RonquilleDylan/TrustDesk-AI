@@ -28,9 +28,6 @@ class MockTicketingAdapter:
     vendor = "generic_rest"
     is_mock = True
 
-    def __init__(self) -> None:
-        self._tickets: dict[str, NormalizedEvent] = {}
-
     def normalize(self, raw: Mapping[str, object]) -> NormalizedEvent:
         """Map a payload to NormalizedEvent. Raises InvalidEvent with a reason safe to return."""
         missing = [k for k in _REQUIRED if not raw.get(k)]
@@ -42,6 +39,10 @@ class MockTicketingAdapter:
                 raise InvalidEvent(f"{key} must be a string")
             if isinstance(value, str) and len(value) > _MAX_FIELD_LENGTH:
                 raise InvalidEvent(f"{key} is longer than {_MAX_FIELD_LENGTH} characters")
+            if isinstance(value, str) and any(
+                ch < " " or ch == "\x7f" or "\ud800" <= ch <= "\udfff" for ch in value
+            ):
+                raise InvalidEvent(f"{key} contains control or invalid characters")
         try:
             event_type = EventType(str(raw["event_type"]))
         except ValueError:
@@ -67,7 +68,7 @@ class MockTicketingAdapter:
             value = raw.get(key)
             return str(value) if value else None
 
-        event = NormalizedEvent(
+        return NormalizedEvent(
             external_event_id=str(raw["external_event_id"]),
             source_vendor=str(raw["source_vendor"]),
             event_type=event_type,
@@ -79,21 +80,14 @@ class MockTicketingAdapter:
             requested_operation=operation,
             schema_version=optional("schema_version") or "1",
         )
-        if event.ticket_id:
-            self._tickets[event.ticket_id] = event
-        return event
 
     def fetch_ticket(self, external_ticket_id: str) -> NormalizedEvent:
-        """Last event seen for the ticket. Raises NotFound."""
-        try:
-            return self._tickets[external_ticket_id]
-        except KeyError:
-            raise NotFound("ticket not found at vendor") from None
+        """The mock has no vendor to call and keeps no cross-tenant cache, so: NotFound (S1-09)."""
+        raise NotFound("ticket not found at vendor")
 
     def update_status(self, external_ticket_id: str, status: str) -> None:
-        """No-op for known tickets (mock). Raises NotFound."""
-        if external_ticket_id not in self._tickets:
-            raise NotFound("ticket not found at vendor")
+        """The mock has no vendor to call, so: NotFound (S1-09)."""
+        raise NotFound("ticket not found at vendor")
 
     def health(self) -> AdapterHealth:
         """Always OK and always flagged as a mock."""

@@ -8,6 +8,7 @@ any engine is converted to BLOCKED because no grant can be issued (S1-12 AC02).
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from uuid import UUID
 
 from core.clock import Clock
@@ -20,7 +21,7 @@ from core.models import (
     SocialEngineeringState,
 )
 from core.tenancy import TenantContext
-from core.verifications import effective_status
+from core.verifications import TransactionFactory, effective_status
 
 NO_GRANT_ISSUER = "grant issuance is not implemented"
 
@@ -34,7 +35,9 @@ class AuthorizationService:
         policy: PolicyEngine,
         audit: AuditSink,
         clock: Clock,
+        transaction: TransactionFactory = nullcontext,
     ) -> None:
+        self._transaction = transaction
         self._verifications = verifications
         self._policy = policy
         self._audit = audit
@@ -57,18 +60,20 @@ class AuthorizationService:
             decision = PolicyDecision(
                 DecisionKind.BLOCKED, (*decision.reasons, NO_GRANT_ISSUER), decision.policy_version
             )
-        self._audit.record(
-            ctx,
-            event_type="authorization.decided",
-            outcome=decision.kind.value,
-            target=f"verification:{verification_id}",
-            detail={
-                "operation_id": operation_id,
-                "operation": verification.operation,
-                "policy_version": decision.policy_version,
-                "reasons": list(decision.reasons),
-                "media": policy_input.media,
-                "social_engineering": policy_input.social_engineering,
-            },
-        )
+        # No state changes yet; once grants are issued, the grant and this event share it.
+        with self._transaction():
+            self._audit.record(
+                ctx,
+                event_type="authorization.decided",
+                outcome=decision.kind.value,
+                target=f"verification:{verification_id}",
+                detail={
+                    "operation_id": operation_id,
+                    "operation": verification.operation,
+                    "policy_version": decision.policy_version,
+                    "reasons": list(decision.reasons),
+                    "media": policy_input.media,
+                    "social_engineering": policy_input.social_engineering,
+                },
+            )
         return decision

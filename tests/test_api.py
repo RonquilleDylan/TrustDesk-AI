@@ -108,10 +108,10 @@ def test_list_methods_unknown_user_is_404(h: Harness) -> None:
 
 
 def test_audit_listing_by_correlation_id(h: Harness) -> None:
-    h.signed_post(ticket_event(), correlation_id="corr-slice-0001")
+    posted: Any = h.signed_post(ticket_event())
     response = h.client.get(
         "/v1/audit/events",
-        params={"correlation_id": "corr-slice-0001"},
+        params={"correlation_id": posted.headers["X-Correlation-Id"]},
         headers=h.headers(h.a, Role.AUDITOR),
     )
     assert response.status_code == 200
@@ -183,11 +183,39 @@ def test_missing_idempotency_key_is_422(h: Harness) -> None:
     _assert_problem(response, 422)
 
 
-def test_supplied_correlation_id_is_kept_and_bad_one_replaced(h: Harness) -> None:
+def test_client_correlation_id_is_only_an_untrusted_trace_field(h: Harness) -> None:
     good = h.client.get("/v1/health", headers={"X-Correlation-Id": "corr-client-12345"})
-    assert good.headers["X-Correlation-Id"] == "corr-client-12345"
+    assert good.headers["X-Correlation-Id"] != "corr-client-12345"
+    assert good.headers["X-Correlation-Id"].startswith("corr-")
+    assert good.headers["X-Client-Trace-Id"] == "corr-client-12345"
     bad = h.client.get("/v1/health", headers={"X-Correlation-Id": "bad id\nInjected: x"})
     assert bad.headers["X-Correlation-Id"].startswith("corr-")
+    assert "X-Client-Trace-Id" not in bad.headers
+
+
+def test_client_cannot_audit_into_another_requests_correlation_id(h: Harness) -> None:
+    victim: Any = h.signed_post(ticket_event())
+    victim_corr = victim.headers["X-Correlation-Id"]
+    h.signed_post(ticket_event("T-200", "evt-2"), correlation_id=victim_corr)
+    events = h.client.get(
+        "/v1/audit/events",
+        params={"correlation_id": victim_corr},
+        headers=h.headers(h.a, Role.AUDITOR),
+    ).json()["items"]
+    assert [e["event_type"] for e in events] == ["webhook.accepted", "ticket.upserted"]
+
+
+def test_idempotency_key_is_scoped_to_the_agent(h: Harness) -> None:
+    """Agent B reusing agent A's key with the same body gets its own result, not A's (CR-006)."""
+    _ingest(h)
+    body = {"ticket_id": "T-100", "employee_id": "EMP-1001", "operation": "password_reset"}
+    first = h.client.post(
+        "/v1/verifications", json=body, headers=h.headers(h.a, idempotency_key="shared-key-0001")
+    )
+    other_agent = h.headers(h.a, Role.SECURITY_APPROVER, idempotency_key="shared-key-0001")
+    second = h.client.post("/v1/verifications", json=body, headers=other_agent)
+    assert first.status_code == 201 and second.status_code == 201
+    assert second.json()["verification_id"] != first.json()["verification_id"]
 
 
 def test_unknown_route_is_problem(h: Harness) -> None:
@@ -265,10 +293,10 @@ def test_other_tenant_cannot_cancel_or_authorize(h: Harness) -> None:
 
 
 def test_other_tenant_audit_events_are_invisible(h: Harness) -> None:
-    h.signed_post(ticket_event(), correlation_id="corr-tenant-a-1")
+    posted: Any = h.signed_post(ticket_event())
     response = h.client.get(
         "/v1/audit/events",
-        params={"correlation_id": "corr-tenant-a-1"},
+        params={"correlation_id": posted.headers["X-Correlation-Id"]},
         headers=h.headers(h.b, Role.AUDITOR),
     )
     assert response.status_code == 200 and response.json()["items"] == []

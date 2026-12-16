@@ -8,7 +8,8 @@ from typing import Any
 
 import pytest
 
-from core.models import WebhookCredential
+from core.models import NormalizedEvent, Ticket, WebhookCredential
+from core.tenancy import TenantContext
 from integrations.webhook import (
     WebhookAuthenticator,
     WebhookRejected,
@@ -17,7 +18,12 @@ from integrations.webhook import (
     sign,
 )
 from tests.api_harness import WEBHOOK_SECRET, Harness, ticket_event
-from tests.fakes import FailingTicketRepository, FixedClock, InMemorySecretProvider
+from tests.fakes import (
+    FailingTicketRepository,
+    FixedClock,
+    InMemorySecretProvider,
+    InMemoryTicketRepository,
+)
 
 
 @pytest.fixture
@@ -294,3 +300,83 @@ def _resolver(credential: WebhookCredential) -> Any:
     from tests.fakes import InMemoryWebhookCredentialResolver
 
     return InMemoryWebhookCredentialResolver([credential])
+
+
+# CR-004: content PostgreSQL cannot store takes the audited 422 path, never a 500.
+@pytest.mark.parametrize(
+    "body",
+    [
+        json.dumps(ticket_event(external_event_id="evt-\u0000-1")).encode(),
+        json.dumps(ticket_event(external_event_id="evt-\ud800-1")).encode(),
+        json.dumps(ticket_event(padding={"nested": ["ok", "bad\u0000"]})).encode(),
+        json.dumps({**ticket_event(), "k\u0000": 1}).encode(),
+    ],
+)
+def test_nul_or_lone_surrogate_is_rejected_and_audited(h: Harness, body: bytes) -> None:
+    response: Any = h.signed_post(body)
+    assert response.status_code == 422
+    assert _tickets(h) == [] and h.inbound.events == {}
+    (rejection,) = _rejections(h)
+    assert rejection.detail["reason"] in {"malformed_body", "invalid_event"}
+
+
+class _FlakyTickets(InMemoryTicketRepository):
+    """Fails the first `failures` upserts, then works (a database outage that recovers)."""
+
+    def __init__(self, failures: int) -> None:
+        super().__init__()
+        self.failures = failures
+
+    def upsert_from_event(self, ctx: TenantContext, event: NormalizedEvent) -> Ticket:
+        if self.failures > 0:
+            self.failures -= 1
+            raise RuntimeError("database unavailable")
+        return super().upsert_from_event(ctx, event)
+
+
+# CR-002: a stored event whose processing never finished is processed on the sender's retry.
+def test_retry_of_dead_lettered_event_processes_it() -> None:
+    h = Harness(tickets=_FlakyTickets(failures=1))
+    first: Any = h.signed_post(ticket_event())
+    assert first.status_code == 202
+    assert next(iter(h.inbound.events.values()))["status"] == "dead_letter"
+    retry: Any = h.signed_post(ticket_event())
+    assert retry.status_code == 200 and retry.json()["status"] == "duplicate"
+    assert retry.json()["receipt_id"] == first.json()["receipt_id"]
+    assert next(iter(h.inbound.events.values()))["status"] == "processed"
+    assert len(_tickets(h)) == 1
+
+
+def test_failed_dead_letter_write_fails_request_and_retry_recovers(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    h = Harness(tickets=_FlakyTickets(failures=1))
+    real_mark = h.inbound.mark
+
+    def mark_down(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("database unavailable")
+
+    monkeypatch.setattr(h.inbound, "mark", mark_down)
+    with caplog.at_level(logging.ERROR, logger="trustdesk.ingestion"):
+        first: Any = h.signed_post(ticket_event())
+    assert first.status_code == 500
+    assert "dead-letter write failed" in caplog.text
+    assert next(iter(h.inbound.events.values()))["status"] == "accepted"
+
+    monkeypatch.setattr(h.inbound, "mark", real_mark)
+    retry: Any = h.signed_post(ticket_event())
+    assert retry.status_code == 200
+    assert next(iter(h.inbound.events.values()))["status"] == "processed"
+    assert len(_tickets(h)) == 1
+
+
+# CR-003: the shared adapter keeps no cross-tenant, unbounded ticket cache.
+def test_mock_adapter_keeps_no_ticket_cache(h: Harness) -> None:
+    from core.errors import NotFound
+    from integrations.mock_ticketing import MockTicketingAdapter
+
+    adapter = MockTicketingAdapter()
+    adapter.normalize(ticket_event())
+    assert not vars(adapter)
+    with pytest.raises(NotFound):
+        adapter.fetch_ticket("T-100")

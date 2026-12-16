@@ -19,6 +19,7 @@ from audit.chain import ChainRecord
 from audit.service import AuditQuery, prepare_detail, to_audit_event
 from core.models import AuditEvent
 from core.tenancy import TenantContext, require_context
+from database.transaction import active_connection, connect
 
 _COLUMNS = (
     "tenant_id, chain_pos, event_id, occurred_at, event_type, correlation_id, actor, target, "
@@ -61,6 +62,29 @@ class PostgresAuditSink:
     ) -> AuditEvent:
         """Append one event; detail is redacted before it leaves the process (AC05)."""
         checked = require_context(ctx)
+        params = {
+            "tenant_id": checked.tenant_id,
+            "event_type": event_type,
+            "correlation_id": checked.correlation_id,
+            "actor": str(checked.agent_id),
+            "target": target,
+            "outcome": outcome,
+            "detail": json.dumps(prepare_detail(detail), ensure_ascii=False),
+        }
+        shared = active_connection(self._reader)
+        if shared is not None:
+            # Same transaction as the state change: commits or rolls back with it (invariant 6).
+            row = shared.execute(
+                text(
+                    f"""
+                    SELECT {_COLUMNS} FROM append_audit_event(:event_type, :correlation_id,
+                        :actor, :target, :outcome, CAST(:detail AS jsonb))
+                    WHERE tenant_id = :tenant_id
+                    """  # noqa: S608 - fixed column list; values are bound
+                ),
+                params,
+            ).one()
+            return to_audit_event(_record(row))
         with self._writer.begin() as conn:
             row = conn.execute(
                 text(
@@ -72,22 +96,14 @@ class PostgresAuditSink:
                     RETURNING {_COLUMNS}
                     """  # noqa: S608 - fixed column list; values are bound
                 ),
-                {
-                    "tenant_id": checked.tenant_id,
-                    "event_type": event_type,
-                    "correlation_id": checked.correlation_id,
-                    "actor": str(checked.agent_id),
-                    "target": target,
-                    "outcome": outcome,
-                    "detail": json.dumps(prepare_detail(detail), ensure_ascii=False),
-                },
+                params,
             ).one()
         return to_audit_event(_record(row))
 
     def list_by_correlation(self, ctx: TenantContext, correlation_id: str) -> Sequence[AuditEvent]:
         """Every event of ctx's tenant with this correlation ID, in chain order."""
         tenant = require_context(ctx).tenant_id
-        with self._reader.connect() as conn:
+        with connect(self._reader, write=False) as conn:
             rows = conn.execute(
                 text(
                     f"SELECT {_COLUMNS} FROM audit_events WHERE tenant_id = :tenant_id "  # noqa: S608 - fixed column list; values are bound parameters
@@ -100,7 +116,7 @@ class PostgresAuditSink:
     def list_events(self, ctx: TenantContext, query: AuditQuery) -> Sequence[AuditEvent]:
         """Filtered page of ctx's tenant chain, after query.after_pos."""
         tenant = require_context(ctx).tenant_id
-        with self._reader.connect() as conn:
+        with connect(self._reader, write=False) as conn:
             rows = conn.execute(
                 text(
                     f"""

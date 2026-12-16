@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Mapping, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from typing import Protocol
 from uuid import UUID
@@ -35,6 +36,7 @@ from database.repositories import (
     PostgresVerificationRepository,
     PostgresWebhookCredentialResolver,
 )
+from database.transaction import transaction
 from integrations.ingestion import EventIngestionService
 from integrations.mock_ticketing import MockTicketingAdapter
 from integrations.webhook import DEFAULT_FRESHNESS_SECONDS, WebhookAuthenticator
@@ -74,6 +76,11 @@ def build_postgres_services(
 ) -> Services:
     """Wire every service over PostgreSQL. Shared by compose start-up and integration tests."""
     clock = clock or SystemClock()
+
+    def app_transaction() -> AbstractContextManager[object]:
+        # State changes and their audit events commit together on the app login (migration 0003).
+        return transaction(app_engine)
+
     audit = PostgresAuditSink(audit_engine, app_engine)
     tickets = PostgresTicketRepository(app_engine)
     verification_repo = PostgresVerificationRepository(app_engine)
@@ -91,11 +98,24 @@ def build_postgres_services(
         directory=directory,
         methods=PostgresAuthMethodReader(app_engine),
         verifications=VerificationService(
-            tickets, tickets, verification_repo, directory, audit, clock
+            tickets,
+            tickets,
+            verification_repo,
+            directory,
+            audit,
+            clock,
+            transaction=app_transaction,
         ),
-        authorizations=AuthorizationService(verification_repo, Sprint1PolicyEngine(), audit, clock),
+        authorizations=AuthorizationService(
+            verification_repo, Sprint1PolicyEngine(), audit, clock, transaction=app_transaction
+        ),
         ingestion=EventIngestionService(
-            webhook, adapters, PostgresInboundEventRepository(app_engine), tickets, audit
+            webhook,
+            adapters,
+            PostgresInboundEventRepository(app_engine),
+            tickets,
+            audit,
+            transaction=app_transaction,
         ),
         adapters=adapters,
         clock=clock,

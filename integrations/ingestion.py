@@ -7,7 +7,9 @@ Order of checks (each failure is final and nothing later runs):
   4. the body's source_vendor must equal the credential's bound vendor                   -> 401
   5. the adapter normalizes the event; unmapped or missing fields are rejected           -> 422
   6. the event is stored once per (tenant, integration, external_event_id)    duplicate -> 200
+     a duplicate whose first delivery never finished processing is processed again
   7. the ticket is created; an internal failure dead-letters the stored event            -> 202
+     if even the dead-letter write fails, the request fails (500) so the sender retries
 Every outcome after the credential resolves is audited in the credential's tenant. A request
 whose credential does not resolve has no tenant, so it is logged without request data instead.
 """
@@ -16,7 +18,8 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from typing import Protocol
 from uuid import UUID
@@ -31,6 +34,8 @@ from integrations.webhook import WebhookAuthenticator, WebhookRejected, WebhookR
 logger = logging.getLogger("trustdesk.ingestion")
 
 MAX_WEBHOOK_BODY_BYTES = 64 * 1024
+# Stored statuses whose processing did not complete; a duplicate delivery retries them.
+_UNFINISHED_STATUSES = frozenset({"accepted", "dead_letter"})
 
 
 class InboundRecordLike(Protocol):
@@ -87,7 +92,9 @@ class EventIngestionService:
         inbound: InboundEventStore,
         tickets: TicketRepository,
         audit: AuditSink,
+        transaction: Callable[[], AbstractContextManager[object]] = nullcontext,
     ) -> None:
+        self._transaction = transaction
         self._authenticator = authenticator
         self._adapters = adapters
         self._inbound = inbound
@@ -120,7 +127,7 @@ class EventIngestionService:
             raise AuthenticationFailed("webhook authentication failed")
 
         raw = _parse_object(request.body)
-        if raw is None:
+        if raw is None or not _storable(raw):
             self._reject(ctx, credential, "malformed_body")
             raise EventValidationFailed("request body must be a JSON object")
         claimed_vendor = raw.get("source_vendor")
@@ -142,6 +149,8 @@ class EventIngestionService:
                 target=f"inbound_event:{stored.receipt_id}",
                 detail=_event_detail(credential, event),
             )
+            if stored.status in _UNFINISHED_STATUSES:
+                self._process(ctx, credential, event, stored.receipt_id)
             return IngestionResult(EventReceipt(stored.receipt_id, ReceiptStatus.DUPLICATE), 200)
 
         return self._process(ctx, credential, event, stored.receipt_id)
@@ -155,7 +164,27 @@ class EventIngestionService:
     ) -> IngestionResult:
         detail = _event_detail(credential, event)
         try:
-            ticket = self._tickets.upsert_from_event(ctx, event) if event.ticket_id else None
+            # The ticket, the processed mark and their audit events commit together.
+            with self._transaction():
+                ticket = self._tickets.upsert_from_event(ctx, event) if event.ticket_id else None
+                self._inbound.mark(
+                    ctx, credential.integration_id, event.external_event_id, "processed"
+                )
+                self._audit.record(
+                    ctx,
+                    event_type="webhook.accepted",
+                    outcome="success",
+                    target=f"inbound_event:{receipt_id}",
+                    detail=detail,
+                )
+                if ticket is not None:
+                    self._audit.record(
+                        ctx,
+                        event_type="ticket.upserted",
+                        outcome="success",
+                        target=f"ticket:{ticket.ticket_id}",
+                        detail={"external_ticket_id": ticket.external_ticket_id},
+                    )
         except Exception as exc:  # noqa: BLE001 - dead-letter any processing failure (AC06)
             reason = f"processing_failed:{type(exc).__name__}"
             logger.error(
@@ -164,34 +193,34 @@ class EventIngestionService:
                 reason,
                 ctx.correlation_id,
             )
-            self._inbound.mark(
-                ctx, credential.integration_id, event.external_event_id, "dead_letter", reason
-            )
-            self._audit.record(
-                ctx,
-                event_type="webhook.dead_lettered",
-                outcome="failure",
-                target=f"inbound_event:{receipt_id}",
-                detail={**detail, "reason": reason},
-            )
+            try:
+                with self._transaction():
+                    self._inbound.mark(
+                        ctx,
+                        credential.integration_id,
+                        event.external_event_id,
+                        "dead_letter",
+                        reason,
+                    )
+                    self._audit.record(
+                        ctx,
+                        event_type="webhook.dead_lettered",
+                        outcome="failure",
+                        target=f"inbound_event:{receipt_id}",
+                        detail={**detail, "reason": reason},
+                    )
+            except Exception as dead_letter_exc:  # noqa: BLE001 - logged; the sender retries
+                logger.error(
+                    "webhook dead-letter write failed receipt_id=%s error=%s correlation_id=%s",
+                    receipt_id,
+                    type(dead_letter_exc).__name__,
+                    ctx.correlation_id,
+                )
+                # The event stays 'accepted'; a 5xx makes the sender retry, and the duplicate
+                # path above processes it again.
+                raise exc from None
             return IngestionResult(EventReceipt(receipt_id, ReceiptStatus.ACCEPTED), 202)
 
-        self._inbound.mark(ctx, credential.integration_id, event.external_event_id, "processed")
-        self._audit.record(
-            ctx,
-            event_type="webhook.accepted",
-            outcome="success",
-            target=f"inbound_event:{receipt_id}",
-            detail=detail,
-        )
-        if ticket is not None:
-            self._audit.record(
-                ctx,
-                event_type="ticket.upserted",
-                outcome="success",
-                target=f"ticket:{ticket.ticket_id}",
-                detail={"external_ticket_id": ticket.external_ticket_id},
-            )
         return IngestionResult(EventReceipt(receipt_id, ReceiptStatus.ACCEPTED), 202)
 
     def _reject(
@@ -229,6 +258,17 @@ def _parse_object(body: bytes) -> dict[str, object] | None:
     except (UnicodeDecodeError, ValueError):
         return None
     return parsed if isinstance(parsed, dict) else None
+
+
+def _storable(value: object) -> bool:
+    """False if any key or string holds NUL or a lone surrogate, which PostgreSQL rejects."""
+    if isinstance(value, str):
+        return "\x00" not in value and not any("\ud800" <= ch <= "\udfff" for ch in value)
+    if isinstance(value, dict):
+        return all(_storable(k) and _storable(v) for k, v in value.items())
+    if isinstance(value, list):
+        return all(_storable(v) for v in value)
+    return True
 
 
 def _event_detail(credential: WebhookCredential, event: NormalizedEvent) -> dict[str, object]:

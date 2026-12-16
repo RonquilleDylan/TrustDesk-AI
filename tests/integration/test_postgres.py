@@ -477,12 +477,92 @@ def test_vertical_slice_over_postgres(tenants: tuple[TenantLogins, TenantLogins]
     )
     assert refused.status_code == 401
 
-    events = PostgresAuditSink(t1.audit, t1.app).list_by_correlation(_ctx(t1), corr)
-    assert [e.event_type for e in events] == [
-        "webhook.accepted",
-        "ticket.upserted",
-        "webhook.duplicate",
-        "verification.created",
-        "authorization.decided",
+    # Each request is audited under its own server-generated correlation ID, never the client's.
+    sink = PostgresAuditSink(t1.audit, t1.app)
+    assert sink.list_by_correlation(_ctx(t1), corr) == []
+    per_request = [
+        [e.event_type for e in sink.list_by_correlation(_ctx(t1), r.headers["X-Correlation-Id"])]
+        for r in (accepted, duplicate, created, decision)
     ]
+    assert per_request == [
+        ["webhook.accepted", "ticket.upserted"],
+        ["webhook.duplicate"],
+        ["verification.created"],
+        ["authorization.decided"],
+    ]
+    assert verify_chain(read_chain(t1.app, t1.tenant_id)).valid
+
+
+def test_verification_and_its_audit_event_commit_together(
+    owner: Engine, tenants: tuple[TenantLogins, TenantLogins], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An audit failure rolls the verification back, so a retry creates exactly one (CR-001)."""
+    t1, _ = tenants
+    token_key = b"integration-test-token-key-0123456789"
+    webhook_secret = b"integration-test-webhook-secret-01"
+    secrets = InMemorySecretProvider({"agent_token_key": token_key, t1.secret_ref: webhook_secret})
+    services = build_postgres_services(t1.app, t1.audit, secrets, InMemoryKeyValueStore())
+    client = TestClient(create_app(services), raise_server_exceptions=False)
+    now = int(datetime.now(UTC).timestamp())
+    auth = {
+        "Authorization": f"Bearer {issue_token(token_key, t1.tenant_id, seeded_uuid('t1-agent-1'), now, 600)}"  # noqa: E501
+    }
+    external = f"T-{uuid4().hex[:10]}"
+    body = json.dumps(
+        {
+            "external_event_id": f"evt-{uuid4().hex}",
+            "source_vendor": "generic_rest",
+            "event_type": "ticket_created",
+            "occurred_at": "2026-12-14T12:00:00+00:00",
+            "ticket_id": external,
+            "claimed_employee_id": "EMP-1001",
+            "requested_operation": "password_reset",
+        }
+    ).encode()
+    target = "/v1/integrations/generic_rest/events"
+    sig = sign(webhook_secret, t1.credential_id, str(now), "POST", target, body)
+    posted = client.post(
+        target,
+        content=body,
+        headers={
+            "X-TrustDesk-Credential-Id": t1.credential_id,
+            "X-TrustDesk-Timestamp": str(now),
+            "X-TrustDesk-Signature": sig,
+            "Idempotency-Key": f"idem-{uuid4().hex}",
+            "Content-Type": "application/json",
+        },
+    )
+    assert posted.status_code == 202, posted.text
+
+    real_record = services.audit.record
+
+    def record_then_fail(*args: Any, **kwargs: Any) -> Any:
+        real_record(*args, **kwargs)
+        raise RuntimeError("audit write lost")
+
+    def count() -> int:
+        with owner.connect() as conn:
+            return int(
+                conn.execute(
+                    text(
+                        "SELECT count(*) FROM verification_sessions v JOIN tickets t "
+                        "ON t.tenant_id = v.tenant_id AND t.ticket_pk = v.ticket_pk "
+                        "WHERE t.external_ticket_id = :ext"
+                    ),
+                    {"ext": external},
+                ).scalar_one()
+            )
+
+    request = {"ticket_id": external, "employee_id": "EMP-1001", "operation": "password_reset"}
+    headers = {**auth, "Idempotency-Key": f"idem-{uuid4().hex}"}
+    monkeypatch.setattr(services.audit, "record", record_then_fail)
+    failed = client.post("/v1/verifications", json=request, headers=headers)
+    assert failed.status_code == 500
+    assert count() == 0
+    assert services.audit.list_by_correlation(_ctx(t1), failed.headers["X-Correlation-Id"]) == []
+
+    monkeypatch.setattr(services.audit, "record", real_record)
+    retried = client.post("/v1/verifications", json=request, headers=headers)
+    assert retried.status_code == 201, retried.text
+    assert count() == 1
     assert verify_chain(read_chain(t1.app, t1.tenant_id)).valid

@@ -32,6 +32,7 @@ from core.models import (
     WebhookCredential,
 )
 from core.tenancy import Role, TenantContext, require_context
+from database.transaction import connect
 
 _TICKET_COLUMNS = (
     "ticket_pk, source_vendor, external_ticket_id, claimed_employee_ref, assigned_agent_ref, "
@@ -93,7 +94,7 @@ class PostgresTicketRepository:
             "agent_ref": event.assigned_agent_id,
             "operation": event.requested_operation.value if event.requested_operation else None,
         }
-        with self._engine.begin() as conn:
+        with connect(self._engine, write=True) as conn:
             conn.execute(
                 text(
                     """
@@ -123,7 +124,7 @@ class PostgresTicketRepository:
     def get(self, ctx: TenantContext, ticket_id: UUID) -> Ticket:
         """Ticket by internal ID. Raises NotFound if absent or in another tenant."""
         tenant = require_context(ctx).tenant_id
-        with self._engine.connect() as conn:
+        with connect(self._engine, write=False) as conn:
             row = conn.execute(
                 text(
                     f"SELECT {_TICKET_COLUMNS} FROM tickets "  # noqa: S608 - fixed column list; values are bound parameters
@@ -138,7 +139,7 @@ class PostgresTicketRepository:
     def find_by_external_id(self, ctx: TenantContext, external_ticket_id: str) -> Sequence[Ticket]:
         """Every ticket in ctx's tenant with this vendor ticket ID (one per vendor at most)."""
         tenant = require_context(ctx).tenant_id
-        with self._engine.connect() as conn:
+        with connect(self._engine, write=False) as conn:
             rows = conn.execute(
                 text(
                     f"SELECT {_TICKET_COLUMNS} FROM tickets WHERE tenant_id = :tenant_id "  # noqa: S608 - fixed column list; values are bound parameters
@@ -163,7 +164,7 @@ class PostgresVerificationRepository:
         tenant = require_context(ctx).tenant_id
         if verification.status is not VerificationStatus.CREATED:
             raise ValueError("new verification sessions start in status 'created'")
-        with self._engine.begin() as conn:
+        with connect(self._engine, write=True) as conn:
             row = conn.execute(
                 text(
                     f"""
@@ -188,7 +189,7 @@ class PostgresVerificationRepository:
     def get(self, ctx: TenantContext, verification_id: UUID) -> Verification:
         """Session by ID. Raises NotFound if absent or in another tenant."""
         tenant = require_context(ctx).tenant_id
-        with self._engine.connect() as conn:
+        with connect(self._engine, write=False) as conn:
             row = conn.execute(
                 text(
                     f"SELECT {_VERIFICATION_COLUMNS} FROM verification_sessions "  # noqa: S608 - fixed column list; values are bound parameters
@@ -209,7 +210,7 @@ class PostgresVerificationRepository:
         """
         tenant = require_context(ctx).tenant_id
         try:
-            with self._engine.begin() as conn:
+            with connect(self._engine, write=True) as conn:
                 row = conn.execute(
                     text(
                         f"""
@@ -260,7 +261,7 @@ class PostgresInboundEventRepository:
             "external_event_id": event.external_event_id,
             "payload": json.dumps(payload),
         }
-        with self._engine.begin() as conn:
+        with connect(self._engine, write=True) as conn:
             created = conn.execute(
                 text(
                     """
@@ -296,7 +297,7 @@ class PostgresInboundEventRepository:
     ) -> None:
         """Set processed, rejected or dead_letter (with a safe failure reason)."""
         tenant = require_context(ctx).tenant_id
-        with self._engine.begin() as conn:
+        with connect(self._engine, write=True) as conn:
             conn.execute(
                 text(
                     """
@@ -327,7 +328,7 @@ class PostgresWebhookCredentialResolver:
 
     def resolve(self, credential_id: str) -> WebhookCredential:
         """Exactly one enabled ticketing credential, or NotFound."""
-        with self._engine.connect() as conn:
+        with connect(self._engine, write=False) as conn:
             rows = conn.execute(
                 text(
                     """
@@ -377,7 +378,7 @@ class PostgresDirectoryProvider:
         if not needle:
             return []
         cap = max(1, min(limit, MAX_DIRECTORY_RESULTS))
-        with self._engine.connect() as conn:
+        with connect(self._engine, write=False) as conn:
             rows = conn.execute(
                 text(
                     self._SELECT
@@ -401,7 +402,7 @@ class PostgresDirectoryProvider:
     def get(self, ctx: TenantContext, directory_object_id: str) -> DirectoryIdentity:
         """Identity by immutable directory object ID. Raises NotFound."""
         tenant = require_context(ctx).tenant_id
-        with self._engine.connect() as conn:
+        with connect(self._engine, write=False) as conn:
             row = conn.execute(
                 text(
                     self._SELECT
@@ -433,7 +434,7 @@ class PostgresAuthMethodReader:
     def list_methods(self, ctx: TenantContext, identity_id: UUID) -> Sequence[AuthMethod]:
         """Passkey credentials only; public keys are never returned."""
         tenant = require_context(ctx).tenant_id
-        with self._engine.connect() as conn:
+        with connect(self._engine, write=False) as conn:
             rows = conn.execute(
                 text(
                     """
@@ -456,7 +457,7 @@ class PostgresAgentDirectory:
 
     def active_role(self, tenant_id: UUID, agent_id: UUID) -> Role | None:
         """The agent's role if the agent exists in this tenant and is not disabled, else None."""
-        with self._engine.connect() as conn:
+        with connect(self._engine, write=False) as conn:
             role = conn.execute(
                 text(
                     "SELECT role FROM agents WHERE tenant_id = :tenant_id "

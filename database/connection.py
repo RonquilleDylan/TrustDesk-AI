@@ -74,4 +74,6 @@ def make_engine(login: DatabaseLogin, secrets: SecretProvider) -> Engine:
         max_overflow=5,
         isolation_level="READ COMMITTED",
         connect_args={"connect_timeout": 5},
+        # Keep request data (IDs, payloads, audit detail) out of exception messages and logs.
+        hide_parameters=True,
     )

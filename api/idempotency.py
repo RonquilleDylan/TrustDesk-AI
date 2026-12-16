@@ -59,7 +59,8 @@ class IdempotencyStore:
     ) -> Reservation:
         """NEW (caller must complete or release) or REPLAY. Raises IdempotencyConflict."""
         key_hash = hashlib.sha256(idempotency_key.encode("utf-8")).hexdigest()
-        key = tenant_key(ctx, "idempotency", f"{operation}.{key_hash}")
+        # Scoped to the agent too: another agent's key never replays someone else's response.
+        key = tenant_key(ctx, "idempotency", f"{operation}.{ctx.agent_id}.{key_hash}")
         pending = json.dumps({"state": "pending", "fingerprint": request_fingerprint}).encode()
         if self._store.set(key, pending, ex=PENDING_TTL_SECONDS, nx=True):
             return Reservation(Outcome.NEW, key, request_fingerprint)

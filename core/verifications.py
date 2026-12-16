@@ -7,7 +7,8 @@ by the agent is a 409 that needs explicit confirmation (S1-11 AC04), never a sil
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from datetime import datetime, timedelta
 from typing import Protocol
 from uuid import UUID, uuid4
@@ -25,6 +26,8 @@ from core.models import DirectoryIdentity, OperationType, Ticket, Verification, 
 from core.tenancy import TenantContext
 
 DEFAULT_SESSION_TTL = timedelta(minutes=15)
+# Opens one transaction shared by repositories and the audit sink; a no-op for in-memory stores.
+TransactionFactory = Callable[[], AbstractContextManager[object]]
 OPEN_STATUSES = frozenset({VerificationStatus.CREATED, VerificationStatus.PENDING})
 
 
@@ -55,7 +58,9 @@ class VerificationService:
         audit: AuditSink,
         clock: Clock,
         ttl: timedelta = DEFAULT_SESSION_TTL,
+        transaction: TransactionFactory = nullcontext,
     ) -> None:
+        self._transaction = transaction
         self._tickets = tickets
         self._ticket_lookup = ticket_lookup
         self._verifications = verifications
@@ -82,30 +87,31 @@ class VerificationService:
             raise Conflict(f"{mismatch}; explicit confirmation is required")
         if identity.identity_id is None:
             raise NotFound("employee not found")
-        created = self._verifications.add(
-            ctx,
-            Verification(
-                verification_id=uuid4(),
-                ticket_id=ticket.ticket_id,
-                identity_id=identity.identity_id,
-                operation=operation,
-                requested_by_agent_id=ctx.agent_id,
-                status=VerificationStatus.CREATED,
-                expires_at=self._clock.now() + self._ttl,
-            ),
-        )
-        self._audit.record(
-            ctx,
-            event_type="verification.created",
-            outcome="success",
-            target=f"verification:{created.verification_id}",
-            detail={
-                "ticket_id": str(ticket.ticket_id),
-                "directory_id": identity.directory_object_id,
-                "operation": operation,
-                "expires_at": created.expires_at,
-            },
-        )
+        with self._transaction():
+            created = self._verifications.add(
+                ctx,
+                Verification(
+                    verification_id=uuid4(),
+                    ticket_id=ticket.ticket_id,
+                    identity_id=identity.identity_id,
+                    operation=operation,
+                    requested_by_agent_id=ctx.agent_id,
+                    status=VerificationStatus.CREATED,
+                    expires_at=self._clock.now() + self._ttl,
+                ),
+            )
+            self._audit.record(
+                ctx,
+                event_type="verification.created",
+                outcome="success",
+                target=f"verification:{created.verification_id}",
+                detail={
+                    "ticket_id": str(ticket.ticket_id),
+                    "directory_id": identity.directory_object_id,
+                    "operation": operation,
+                    "expires_at": created.expires_at,
+                },
+            )
         return created
 
     def get(self, ctx: TenantContext, verification_id: UUID) -> Verification:
@@ -126,16 +132,17 @@ class VerificationService:
                 detail={"status": status},
             )
             raise InvalidTransition(f"a {status.value} verification cannot be cancelled")
-        updated = self._verifications.update_status(
-            ctx, verification_id, VerificationStatus.CANCELLED
-        )
-        self._audit.record(
-            ctx,
-            event_type="verification.cancelled",
-            outcome="success",
-            target=target,
-            detail={"previous_status": status},
-        )
+        with self._transaction():
+            updated = self._verifications.update_status(
+                ctx, verification_id, VerificationStatus.CANCELLED
+            )
+            self._audit.record(
+                ctx,
+                event_type="verification.cancelled",
+                outcome="success",
+                target=target,
+                detail={"previous_status": status},
+            )
         return updated
 
     def now(self) -> datetime:
