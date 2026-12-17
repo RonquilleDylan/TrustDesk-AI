@@ -6,6 +6,8 @@ references to skills/standards that do not exist.
 
 import json
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -219,3 +221,53 @@ def test_pr_template_covers_ai_disclosure_and_tiers():
     text = (ROOT / ".github" / "pull_request_template.md").read_text(encoding="utf-8")
     for needle in ["AI assistance", "Security-critical", "AIGEN-11", "PROC-15", "ADR-R2"]:
         assert needle in text, needle
+
+
+def test_ci_examples_pin_actions_to_commit_sha():
+    """SEC-D10: every third-party action in the CI examples is pinned to a full commit SHA."""
+    for path in sorted((ROOT / "docs").glob("ci*.yml")):
+        for line in path.read_text(encoding="utf-8").splitlines():
+            stripped = line.strip().removeprefix("- ")
+            if stripped.startswith("uses:"):
+                assert re.search(r"@[0-9a-f]{40}\b", stripped), f"{path.name}: {stripped}"
+
+
+SCRIPT = ROOT / "scripts" / "run_static_analysis.sh"
+
+
+def test_static_analysis_pip_audit_never_resolves():
+    """SEC-D5: review tooling audits pinned files without pip, so no package code runs."""
+    calls = [
+        line
+        for line in SCRIPT.read_text(encoding="utf-8").splitlines()
+        if re.search(r"\brun pip-audit\b", line)
+    ]
+    assert calls, "pip-audit is not run"
+    for call in calls:
+        assert "--disable-pip" in call and "--no-deps" in call and " -r " in call, call
+
+
+@pytest.mark.parametrize(
+    ("content", "pinned"),
+    [
+        ("fastapi==0.115.0\nrequests==2.32.3  # comment\n", True),
+        ("fastapi==0.115.0 \\\n    --hash=sha256:abc\n\n# note\n", True),
+        ("fastapi==0.115.0\nrequests>=2\n", False),
+        ("fastapi\n", False),
+        ("webauthn-helperz  # == in a comment does not count\n", False),
+    ],
+)
+def test_static_analysis_detects_unpinned_requirements(tmp_path, content, pinned):
+    req = tmp_path / "requirements.txt"
+    req.write_text(content, encoding="utf-8")
+    script = SCRIPT.read_text(encoding="utf-8")
+    func = script[
+        script.index("is_pinned() {") : script.index("\n}\n", script.index("is_pinned() {")) + 3
+    ]
+    bash = shutil.which("bash")
+    assert bash, "bash is required"
+    # The command is this repository's own script function; the file path is passed as an argument.
+    result = subprocess.run(  # noqa: S603
+        [bash, "-c", func + '\nis_pinned "$1"', "bash", str(req)], check=False
+    )
+    assert (result.returncode == 0) is pinned

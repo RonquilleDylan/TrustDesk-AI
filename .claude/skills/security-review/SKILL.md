@@ -34,6 +34,10 @@ If a diff was provided by the orchestrator, use it; otherwise determine scope wi
 7. Evaluate logging, errors and data exposure (SEC-S3, SEC-W4, SEC-P*, SEC-E*).
 8. Evaluate FastAPI app configuration (SEC-F1..F6: response models, CORS, debug and docs exposure, rate limits, proxy headers, header logging), secure defaults (SEC-C*) and infrastructure permissions (SEC-W1, SEC-W5).
 9. Evaluate dependencies (SEC-D*): for every **new** dependency, check it is necessary, correctly named, pinned, and appears in `pip-audit` output if supplied (AIGEN-11).
+9a. Evaluate CVE exposure (SEC-D1, SEC-D5..D10) when the change touches a dependency manifest, lockfile, Dockerfile, image reference or CI workflow, and on every full-repository review:
+   - Read `reports/tool-output/pip-audit-*.json` and `trivy-*.json` / `grype-*.json` if present. Report each known vulnerability with its advisory ID, package, installed version and fixed version; rate it from the advisory severity and whether the vulnerable code is reachable from this codebase, and raise it one level on a security-critical path (SEC-D7). Never claim a CVE that is not in tool output or an advisory you can cite.
+   - Flag version ranges instead of a hashed lockfile (SEC-D5), base images without a digest (SEC-D6), `uses:` lines on a tag instead of a commit SHA (SEC-D10), missing scheduled scans (SEC-D8), and ignore entries without owner, reason or expiry, or past their expiry (SEC-D9).
+   - If the scanners were skipped (see `summary.txt`), say so under Review Limitations rather than reporting the dependencies as clean.
 10. If AI-generated: apply AIGEN-6..13 — especially invented or misused library APIs, look-alike packages, and generated security primitives (crypto, auth, sanitization) instead of standard components.
 11. Validate every finding against the source code: re-open the file and confirm the line numbers and quoted evidence.
 
