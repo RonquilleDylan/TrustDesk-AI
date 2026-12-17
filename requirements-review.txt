@@ -1,6 +1,6 @@
 # Static analysis / test tooling for the code review system.
 # Install in an isolated virtualenv:  pip install -r requirements-review.txt
-bandit>=1.7
+bandit>=1.9.4
 ruff>=0.6
 pip-audit>=2.7
 pytest>=8.0
