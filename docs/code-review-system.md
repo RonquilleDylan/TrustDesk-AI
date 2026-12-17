@@ -61,7 +61,7 @@ Author opens PR (template: rationale, tests, risk tier, AI disclosure)       PRO
 | `docs/research/code-review-research.md` | Research the standards cite as `[Rn.m]` |
 | `evals/review-metrics.md` | Per-review outcomes and per-rule noise tracking |
 | `reports/` | Review output (`tool-output/` is git-ignored) |
-| `scripts/run_static_analysis.sh` | Runs Bandit, Ruff, pip-audit, Checkov, Semgrep, Gitleaks, optional pytest |
+| `scripts/run_static_analysis.sh` | Runs Bandit, Ruff, pip-audit (pinned files only), Trivy or Grype (lockfiles, Dockerfiles, `SCAN_IMAGES`), Checkov, Semgrep, Gitleaks, optional pytest |
 | `evals/` | Seeded-defect fixtures and expected findings to measure accuracy |
 | `tests/test_review_system.py` | Structural checks for skills, agents, standards and template |
 | `.claude/settings.json` | Permissions: Git read-only allowed, writes only to `reports/`, tools/tests require approval |
@@ -148,6 +148,13 @@ repository as new fixtures to measure missed vulnerabilities and false positives
 Move to CI only after the local workflow's accuracy, permissions and organizational approval
 are validated. `docs/ci-example.yml` is an inactive starting point: copy it to
 `.github/workflows/` when ready. The AI never approves or merges; a human reviewer does.
+
+`docs/ci-cve-scan-example.yml` is the matching CVE scan for the application repository
+(SEC-D5..D10): pip-audit on a hashed lockfile, a Trivy scan of the built image and of
+Dockerfiles, compose files and workflows, on dependency-related pull requests and daily.
+Locally, `scripts/run_static_analysis.sh` runs pip-audit on pinned files only (it never resolves
+unpinned requirements, which would run package code) and Trivy or Grype if installed; set
+`SCAN_IMAGES="python:3.12-slim postgres:16-alpine"` to scan images too.
 
 ## Before production use
 
