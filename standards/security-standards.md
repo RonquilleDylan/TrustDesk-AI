@@ -114,10 +114,18 @@ Business logic and file handling are also rarely discussed in reviews [R17.3]; g
 - SEC-E2: Error responses never expose stack traces, internal hostnames or secrets.
 
 ## Dependencies (ASVS V15)
-- SEC-D1: Identify vulnerable dependencies (pip-audit).
+- SEC-D1: Identify vulnerable dependencies (pip-audit for Python packages; Trivy or Grype for images and other ecosystems; see SEC-D5..D10).
 - SEC-D2: Avoid unsupported packages.
 - SEC-D3: Verify new dependencies are necessary.
 - SEC-D4: Prefer well-secured, maintained components and keep verifying them over their life cycle [R18.6]. New dependencies follow AIGEN-11 whether or not an AI suggested them.
+
+### CVE scanning (team addition, OWASP Top 10 A06 / ASVS V15; not from the papers)
+- SEC-D5: Application dependencies are pinned to exact versions, with hashes, in a committed lockfile (for example `pip-compile --generate-hashes` or `uv export --format requirements-txt`). CVE scans audit that lockfile, never a fresh resolve of version ranges, so the scan sees what production installs. Review tooling scans pinned files only and never resolves unpinned requirements, because resolving builds and runs package code.
+- SEC-D6: Container images are scanned for operating system and language CVEs (Trivy or Grype), and base images are pinned by digest (`FROM python:3.12-slim@sha256:...`), so a tag cannot change underneath a scan.
+- SEC-D7: A known vulnerability rated Critical or High with a fixed version available blocks merge. Medium and Low get a tracked issue. Fix deadlines after disclosure: Critical 7 days, High 30 days, Medium 90 days (PROPOSED numbers; see open decisions). A vulnerable dependency on a security-critical path (WebAuthn, JWT or crypto libraries, FastAPI/Starlette, database drivers) is treated as one level more severe.
+- SEC-D8: CVE scans also run on a schedule (at least daily) against the default branch and deployed images, and Dependabot (or Renovate) alerts and security updates are enabled; most CVEs are published against code nobody changed. New results follow the SEC-D7 deadlines.
+- SEC-D9: Accepting a known vulnerability needs a recorded exception next to the ignore entry (`pip-audit --ignore-vuln`, `.trivyignore`, `.grype.yaml`): advisory ID, why it is acceptable (for example the vulnerable function is not reachable), owner, and an expiry date no more than 90 days out. Expired exceptions fail the gate. An exception is a security thread (PROC-15).
+- SEC-D10: Third-party GitHub Actions are pinned to a full commit SHA with the version in a comment (`uses: actions/checkout@<sha> # v4.4.0`), and updated through Dependabot. Mutable tags let a compromised publisher change the code a pipeline runs (for example the March 2026 force-push of Trivy's action tags, GHSA-69fq-xp46-6x23).
 
 ## Threat modeling and design
 - SEC-T1: Security-critical features get a short threat model and recorded security design decisions (an ADR) before implementation [R18.4, R18.5].

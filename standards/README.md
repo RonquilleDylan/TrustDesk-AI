@@ -30,3 +30,9 @@ it rests only on a PROPOSED rule.
 ## Open decisions for the team
 Listed at the end of `review-process.md`: reviewer count, review size, test-first review,
 process weight, and line length (80 vs 100).
+
+CVE scanning (SEC-D5..D10) adds:
+- Merge-gate threshold and fix deadlines (proposed: block Critical/High with a fix available;
+  Critical 7, High 30, Medium 90 days), and whether unfixed Critical/High vulnerabilities also block.
+- Image scanner: Trivy or Grype (the scripts support either).
+- Whether `requirements-review.txt` (review tooling, not shipped) also moves to a hashed lockfile.

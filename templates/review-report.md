@@ -85,7 +85,10 @@ Status: <!-- New | Still open | Fixed | Won't fix | Not useful (re-reviews) -->
 
 ## Static Analysis Summary
 <!-- Tools run (with approval), notable results, suspected false positives. "Not run" if skipped.
-     Summarize lint/format results; do not list them as findings. -->
+     Summarize lint/format results; do not list them as findings.
+     CVE scans (SEC-D1, SEC-D5..D10): list each lockfile and image scanned, Critical/High counts,
+     and anything skipped (unpinned files, scanner not installed). Known vulnerabilities go in
+     Detailed Findings with advisory ID, installed and fixed version. -->
 
 ## Testing Recommendations
 <!-- Include mutation testing results or recommendation for security-critical changes (TEST-9). -->
