@@ -2,7 +2,7 @@
 # Install in an isolated virtualenv:  pip install -r requirements-review.txt
 bandit>=1.7
 ruff>=0.6
-pip-audit>=2.7
+pip-audit>=2.10.1
 pytest>=8.0
 checkov>=3.0
 semgrep>=1.80
