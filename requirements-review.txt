@@ -6,7 +6,7 @@ pip-audit>=2.10.1
 pytest>=8.0
 checkov>=3.0
 semgrep>=1.80
-mutmut>=3.0   # mutation testing for security-critical changes (TEST-9)
+mutmut>=3.10.0   # mutation testing for security-critical changes (TEST-9)
 # Gitleaks is a Go binary: https://github.com/gitleaks/gitleaks#installing
 # Trivy or Grype (image and lockfile CVE scanning, SEC-D6) are Go binaries; install one from the
 # vendor's release page and verify its checksum. Trivy releases were compromised in March 2026
