@@ -35,11 +35,14 @@ The standards are grounded in the research summarized in `docs/research/code-rev
 ## Workflow at a glance
 
 ```
+Story S1-xx → spec-creation: one-file spec with a Security section          docs/specs/, SEC-T1
+  → code-changes: each task as a vertical slice, tests in the same task      TEST-12..17
 Author opens PR (template: rationale, tests, risk tier, AI disclosure)       PROC-4, AIGEN-2
   → CI: ruff format/check, scanners, tests (+ mutation tests if security-critical)   PROC-3, TEST-9
   → /code-review: triage (size, spread, tier, AI-generated)                   Stage 0
       → specialists (security hard-category checklist, AIGEN checks, …)       Stage 2
       → validate + filter for precision                                       Stage 3
+      → independent finding-verifier (real? in scope? severity?)              Stage 3b, AIREV-16
       → report in reports/ (security threads marked)                          Stage 4
   → Human review: 1 approval (standard) / 2 incl. code owner (security-critical)
   → Author fixes → /code-review re-review (delta only, finding statuses)      Stage 5
@@ -55,6 +58,8 @@ Author opens PR (template: rationale, tests, risk tier, AI disclosure)       PRO
 | `.claude/skills/code-review/` | Orchestrator — user-invoked only (`/code-review`) |
 | `.claude/skills/{security,convention,architecture,historical,testing}-review/` | Review procedures (how) |
 | `.claude/agents/*-reviewer.md` | Read-only specialist subagents (Read, Grep, Glob) |
+| `.claude/agents/finding-verifier.md` | Read-only verifier that re-checks every finding before the report is final (AIREV-16) |
+| `.claude/skills/spec-creation/`, `.claude/skills/code-changes/` | Workflow skills for writing specs and code, adapted from the team's portable skills (TrustDesk sections at the top of each) |
 | `standards/` | What code is evaluated against — all currently **PROPOSED** |
 | `templates/review-report.md` | Report format |
 | `.github/pull_request_template.md` | Author context, risk tier, AI disclosure checklist |
