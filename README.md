@@ -10,6 +10,7 @@ Run inside Claude Code from the repository root:
 ```
 /code-review                                   # full review of current changes
 /code-review Review the changes between main and HEAD.
+/code-review PR 22                             # pull request: baseline, review, verification
 /security-review                               # single-dimension reviews
 ```
 
