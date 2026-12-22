@@ -19,6 +19,7 @@ individually — group them by rule.
 3. Check duplication, dependencies, separation of concerns, docstrings on public APIs, member ordering (CONV-Q*).
 4. Check error handling and logging (CONV-E*).
 5. Check configuration and hardcoded values (CONV-C*).
+5a. Check human maintainability (CONV-M1..M4): comment-to-code ratio, proportionality, dead-path code, AI-generated-code signals. Show the trimmed version or a target size in the remediation.
 6. Compare against the conventions already used elsewhere in the repository; if the code is
    consistent with an established local pattern not covered by the standards, note it as a
    proposed convention rather than a defect.

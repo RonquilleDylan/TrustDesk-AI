@@ -32,6 +32,15 @@ enforce it with tools, and do not argue about it in review** [R11.3, R11.5, R13.
 - CONV-Q5: Public functions have type hints.
 - CONV-Q6: Order class members consistently: constants, class attributes, `__init__`, public methods, private methods [R13.4 derived].
 
+## Human maintainability (team addition, from the team's portable pr-review skill; not from the papers)
+The test for every rule here: can a teammate who did not write the code open the file, understand it
+and change it confidently without an AI explaining it?
+- CONV-M1: Comment-to-code ratio: no comments restating the code, no fact repeated in header, docstring and inline comment, no debugging history or design argument in comments (that belongs in the PR or ADR). Public functions get a short docstring (CONV-Q4), not a multi-paragraph one.
+- CONV-M2: Proportionality: no machinery out of scale with the job (locking for a single-threaded path, abstractions for problems the current configuration does not have, far more lines than the outcome needs).
+- CONV-M3: No dead-path code: defensive branches for cases the code says cannot happen, leftover diagnostics, values computed and never used. Fail-closed branches required by SEC-O1/SEC-L2 are not dead paths.
+- CONV-M4: No AI-generated-code signals: over-documented trivial operations, names restating type or purpose, reinvented framework features, the same block copied between files (see AIGEN-1).
+- Gate: any CONV-M finding makes the review recommendation at least `Changes requested`, whatever its severity. While this standard is PROPOSED, CONV-M findings are rated Medium (the cap in `CLAUDE.md`), not High.
+
 ## Error Handling
 - CONV-E1: Never leave empty exception handlers (`except: pass`, or a broad `except Exception` without logging and re-raise or a deliberate response) [R13.3].
 - CONV-E2: Use structured logging (JSON / key-value), not `print`.

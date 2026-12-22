@@ -68,7 +68,23 @@ proposed standard must say so and must not be rated above Medium.
 Save review reports under `reports/` as `reports/review-YYYY-MM-DD-<short-sha>.md`.
 Follow `templates/review-report.md`.
 
+## Team workflow settings
+Read by the `code-changes` and `spec-creation` skills (and `/code-review` for PR scope). PROPOSED
+until the team confirms; a line marked "ask" means the skill asks the user and suggests recording the answer here.
+- Coding standard: `standards/` (tool output wins over the written standard; the written standard wins over file style).
+- Git host / tracker: GitHub (`gh api` REST) / no tracker connected: sprint stories `S1-xx` are pasted from the sprint plan.
+- Default PR target branch: `main`.
+- Specs: `docs/specs/{feature-slug}.md`, required for every story that touches a security-critical path (`standards/review-process.md`) or is larger than about a day.
+- Review reports: `reports/review-YYYY-MM-DD-<short-sha>.md` only; no personal review-notes folder.
+- Commits: Claude commits only on its own `claude/*` branch when asked, never pushes to `main` or `trustdesk-scaffold`, never merges, approves or force-pushes.
+- Pre-PR checks (this repo): `ruff format --check . && ruff check . && pytest -q`; the application also runs its CI checks (`mypy`, structure and contract checks, `openapi-spec-validator docs/openapi.yaml`).
+
+## Workflow skills
+- `spec-creation` — story to one-file spec (with a Security section), executed task by task.
+- `code-changes` — rules Claude follows whenever it writes or edits code.
+- `/code-review` — the review; a human makes the final merge decision.
+
 ## Review commands
-- `/code-review [scope]` — full orchestrated review (see `docs/code-review-system.md`).
+- `/code-review [scope]` — full orchestrated review; scope can be `PR <n>` (see `docs/code-review-system.md`).
 - `/security-review`, `/convention-review`, `/architecture-review`, `/historical-review`,
   `/testing-review` — single-dimension reviews.

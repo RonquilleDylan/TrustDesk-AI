@@ -18,6 +18,8 @@ Inspect changed files plus the modules they import and are imported by.
 5a. Check async correctness: no blocking I/O in `async def` routes or dependencies; long-running work off the request path (ARCH-11, ARCH-12).
 6. Check maintainability: function size, complexity, coupling (ARCH-9).
 6a. Check change spread: changes across many components should be split (ARCH-10, PROC-7).
+6c. Check breaking-change impact: for every renamed, moved or removed route, function, event, config key, column or response field, find every consumer (other modules, scripts, tests, fixtures, `docs/openapi.yaml`, docs) and confirm it is updated (ARCH-13). Check new work on hot paths: unbounded queries, N+1 queries, calls added to request handling or app start.
+6d. Check documentation and spec alignment: `docs/openapi.yaml`, any spec in `docs/specs/` and ADRs match the implementation; README, example config and runbooks are updated for changed endpoints and settings.
 6b. Design disagreements that need debate are reported once as "needs design review / ADR", not argued line by line [R3.8].
 7. Confirm that any design deviation is not covered by an APPROVED ADR.
 8. Validate each finding against the file and line numbers.
