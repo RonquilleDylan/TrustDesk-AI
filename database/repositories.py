@@ -34,13 +34,8 @@ from core.models import (
 from core.tenancy import Role, TenantContext, require_context
 from database.transaction import connect
 
-_TICKET_COLUMNS = (
-    "ticket_pk, source_vendor, external_ticket_id, claimed_employee_ref, assigned_agent_ref, "
-    "requested_operation, status"
-)
-_VERIFICATION_COLUMNS = (
-    "verification_id, ticket_pk, identity_id, operation, requested_by_agent_id, status, expires_at"
-)
+# Ticket and verification queries select the columns _ticket() and _verification() read. They
+# are written out in each statement so every SQL string is a literal (no interpolation into text()).
 # PostgreSQL raise_exception: the trigger message is the transition rule that failed.
 _RAISE_EXCEPTION = "P0001"
 
@@ -114,8 +109,13 @@ class PostgresTicketRepository:
             )
             row = conn.execute(
                 text(
-                    f"SELECT {_TICKET_COLUMNS} FROM tickets WHERE tenant_id = :tenant_id "  # noqa: S608 - fixed column list; values are bound parameters
-                    "AND source_vendor = :vendor AND external_ticket_id = :external"
+                    """
+                    SELECT ticket_pk, source_vendor, external_ticket_id, claimed_employee_ref,
+                        assigned_agent_ref, requested_operation, status
+                    FROM tickets
+                    WHERE tenant_id = :tenant_id AND source_vendor = :vendor
+                      AND external_ticket_id = :external
+                    """
                 ),
                 params,
             ).one()
@@ -127,8 +127,12 @@ class PostgresTicketRepository:
         with connect(self._engine, write=False) as conn:
             row = conn.execute(
                 text(
-                    f"SELECT {_TICKET_COLUMNS} FROM tickets "  # noqa: S608 - fixed column list; values are bound parameters
-                    "WHERE tenant_id = :tenant_id AND ticket_pk = :ticket_id"
+                    """
+                    SELECT ticket_pk, source_vendor, external_ticket_id, claimed_employee_ref,
+                        assigned_agent_ref, requested_operation, status
+                    FROM tickets
+                    WHERE tenant_id = :tenant_id AND ticket_pk = :ticket_id
+                    """
                 ),
                 {"tenant_id": tenant, "ticket_id": ticket_id},
             ).one_or_none()
@@ -142,8 +146,13 @@ class PostgresTicketRepository:
         with connect(self._engine, write=False) as conn:
             rows = conn.execute(
                 text(
-                    f"SELECT {_TICKET_COLUMNS} FROM tickets WHERE tenant_id = :tenant_id "  # noqa: S608 - fixed column list; values are bound parameters
-                    "AND external_ticket_id = :external ORDER BY source_vendor"
+                    """
+                    SELECT ticket_pk, source_vendor, external_ticket_id, claimed_employee_ref,
+                        assigned_agent_ref, requested_operation, status
+                    FROM tickets
+                    WHERE tenant_id = :tenant_id AND external_ticket_id = :external
+                    ORDER BY source_vendor
+                    """
                 ),
                 {"tenant_id": tenant, "external": external_ticket_id},
             ).all()
@@ -167,13 +176,14 @@ class PostgresVerificationRepository:
         with connect(self._engine, write=True) as conn:
             row = conn.execute(
                 text(
-                    f"""
+                    """
                     INSERT INTO verification_sessions (tenant_id, ticket_pk, identity_id,
                         operation, requested_by_agent_id, expires_at)
                     VALUES (:tenant_id, :ticket_id, :identity_id, :operation, :agent_id,
                         :expires_at)
-                    RETURNING {_VERIFICATION_COLUMNS}
-                    """  # noqa: S608 - fixed column list; values are bound
+                    RETURNING verification_id, ticket_pk, identity_id, operation,
+                        requested_by_agent_id, status, expires_at
+                    """
                 ),
                 {
                     "tenant_id": tenant,
@@ -192,8 +202,12 @@ class PostgresVerificationRepository:
         with connect(self._engine, write=False) as conn:
             row = conn.execute(
                 text(
-                    f"SELECT {_VERIFICATION_COLUMNS} FROM verification_sessions "  # noqa: S608 - fixed column list; values are bound parameters
-                    "WHERE tenant_id = :tenant_id AND verification_id = :verification_id"
+                    """
+                    SELECT verification_id, ticket_pk, identity_id, operation,
+                        requested_by_agent_id, status, expires_at
+                    FROM verification_sessions
+                    WHERE tenant_id = :tenant_id AND verification_id = :verification_id
+                    """
                 ),
                 {"tenant_id": tenant, "verification_id": verification_id},
             ).one_or_none()
@@ -213,11 +227,12 @@ class PostgresVerificationRepository:
             with connect(self._engine, write=True) as conn:
                 row = conn.execute(
                     text(
-                        f"""
+                        """
                         UPDATE verification_sessions SET status = :status
                         WHERE tenant_id = :tenant_id AND verification_id = :verification_id
-                        RETURNING {_VERIFICATION_COLUMNS}
-                        """  # noqa: S608 - fixed column list; values are bound
+                        RETURNING verification_id, ticket_pk, identity_id, operation,
+                            requested_by_agent_id, status, expires_at
+                        """
                     ),
                     {"tenant_id": tenant, "verification_id": verification_id, "status": status},
                 ).one_or_none()
@@ -401,13 +416,6 @@ class PostgresDirectoryProvider:
     def __init__(self, engine: Engine) -> None:
         self._engine = engine
 
-    _SELECT = """
-        SELECT d.identity_id, d.directory_object_id, d.display_name, d.employee_id,
-               EXISTS (SELECT 1 FROM credentials c WHERE c.tenant_id = d.tenant_id
-                       AND c.identity_id = d.identity_id AND c.revoked_at IS NULL) AS enrolled
-        FROM directory_identities d
-    """
-
     def search(
         self, ctx: TenantContext, query: str, limit: int = 10
     ) -> Sequence[DirectoryIdentity]:
@@ -420,8 +428,12 @@ class PostgresDirectoryProvider:
         with connect(self._engine, write=False) as conn:
             rows = conn.execute(
                 text(
-                    self._SELECT
-                    + """
+                    """
+                    SELECT d.identity_id, d.directory_object_id, d.display_name, d.employee_id,
+                        EXISTS (SELECT 1 FROM credentials c WHERE c.tenant_id = d.tenant_id
+                                AND c.identity_id = d.identity_id AND c.revoked_at IS NULL)
+                            AS enrolled
+                    FROM directory_identities d
                     WHERE d.tenant_id = :tenant_id
                       AND (lower(d.employee_id) = lower(:needle)
                            OR d.display_name ILIKE :pattern ESCAPE '\\')
@@ -444,8 +456,14 @@ class PostgresDirectoryProvider:
         with connect(self._engine, write=False) as conn:
             row = conn.execute(
                 text(
-                    self._SELECT
-                    + " WHERE d.tenant_id = :tenant_id AND d.directory_object_id = :object_id"
+                    """
+                    SELECT d.identity_id, d.directory_object_id, d.display_name, d.employee_id,
+                        EXISTS (SELECT 1 FROM credentials c WHERE c.tenant_id = d.tenant_id
+                                AND c.identity_id = d.identity_id AND c.revoked_at IS NULL)
+                            AS enrolled
+                    FROM directory_identities d
+                    WHERE d.tenant_id = :tenant_id AND d.directory_object_id = :object_id
+                    """
                 ),
                 {"tenant_id": tenant, "object_id": directory_object_id},
             ).one_or_none()

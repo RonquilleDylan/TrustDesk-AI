@@ -23,6 +23,7 @@ from api.main import create_app
 from api.services import build_postgres_services
 from audit.chain import verify_chain
 from audit.postgres import PostgresAuditSink, read_chain
+from audit.service import AuditQuery
 from core.errors import InvalidTransition, MissingTenantContext, NotFound
 from core.keys import InMemoryKeyValueStore
 from core.models import (
@@ -219,6 +220,7 @@ def test_directory_search_escapes_wildcards_and_caps_results(
     assert len(many) == 25
     (exact,) = directory.search(ctx, "emp-1001")
     assert exact.directory_object_id == "dir-00001" and exact.identity_id is not None
+    assert directory.get(ctx, "dir-00001") == exact
     with pytest.raises(NotFound):
         directory.get(ctx, "dir-99999")
 
@@ -285,6 +287,31 @@ def test_credential_resolution_is_bound_to_the_logins_tenant(
 
 
 # ---------------------------------------------------------------- S1-06 audit chain
+
+
+def test_list_events_filters_and_pages_in_chain_order(
+    tenants: tuple[TenantLogins, TenantLogins],
+) -> None:
+    t1, t2 = tenants
+    sink = PostgresAuditSink(t1.audit, t1.app)
+    corr = f"corr-it-list-{uuid4()}"
+    ctx = _ctx(t1, corr=corr)
+    first = sink.record(ctx, event_type="it.list", outcome="success", target="target-a")
+    second = sink.record(ctx, event_type="it.list", outcome="success", target="target-b")
+    third = sink.record(ctx, event_type="it.list", outcome="rejected", target="target-a")
+
+    by_corr = sink.list_events(ctx, AuditQuery(correlation_id=corr))
+    assert [e.event_id for e in by_corr] == [first.event_id, second.event_id, third.event_id]
+    by_target = sink.list_events(ctx, AuditQuery(correlation_id=corr, target="target-a"))
+    assert [e.event_id for e in by_target] == [first.event_id, third.event_id]
+    page = sink.list_events(
+        ctx, AuditQuery(correlation_id=corr, after_pos=first.chain_pos or 0, limit=1)
+    )
+    assert [e.event_id for e in page] == [second.event_id]
+    since = sink.list_events(ctx, AuditQuery(correlation_id=corr, since=third.occurred_at))
+    assert third.event_id in [e.event_id for e in since]
+    other = PostgresAuditSink(t2.audit, t2.app)
+    assert other.list_events(_ctx(t2), AuditQuery(correlation_id=corr)) == []
 
 
 def test_database_hashes_verify_in_python(tenants: tuple[TenantLogins, TenantLogins]) -> None:

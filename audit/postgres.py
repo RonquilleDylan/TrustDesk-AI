@@ -24,10 +24,10 @@ from core.models import AuditEvent
 from core.tenancy import TenantContext, require_context
 from database.transaction import active_connection, connect
 
-_COLUMNS = (
-    "tenant_id, chain_pos, event_id, occurred_at, event_type, correlation_id, actor, target, "
-    "outcome, detail, prev_hash, hash"
-)
+# Every query below selects the same columns, in this order, for _record():
+# tenant_id, chain_pos, event_id, occurred_at, event_type, correlation_id, actor, target,
+# outcome, detail, prev_hash, hash. They are written out in each statement so every SQL string
+# is a literal (no interpolation into text()).
 
 
 def _record(row: Any) -> ChainRecord:
@@ -81,11 +81,13 @@ class PostgresAuditSink:
             # Same transaction as the state change: commits or rolls back with it (invariant 6).
             row = shared.execute(
                 text(
-                    f"""
-                    SELECT {_COLUMNS} FROM append_audit_event(:event_type, :correlation_id,
+                    """
+                    SELECT tenant_id, chain_pos, event_id, occurred_at, event_type,
+                        correlation_id, actor, target, outcome, detail, prev_hash, hash
+                    FROM append_audit_event(:event_type, :correlation_id,
                         :actor, :target, :outcome, CAST(:detail AS jsonb))
                     WHERE tenant_id = :tenant_id
-                    """  # noqa: S608 - fixed column list; values are bound
+                    """
                 ),
                 params,
             ).one()
@@ -93,13 +95,14 @@ class PostgresAuditSink:
         with self._audit_login.begin() as conn:
             row = conn.execute(
                 text(
-                    f"""
+                    """
                     INSERT INTO audit_events (tenant_id, event_type, correlation_id, actor,
                         target, outcome, detail)
                     VALUES (:tenant_id, :event_type, :correlation_id, :actor, :target, :outcome,
                         CAST(:detail AS jsonb))
-                    RETURNING {_COLUMNS}
-                    """  # noqa: S608 - fixed column list; values are bound
+                    RETURNING tenant_id, chain_pos, event_id, occurred_at, event_type,
+                        correlation_id, actor, target, outcome, detail, prev_hash, hash
+                    """
                 ),
                 params,
             ).one()
@@ -111,8 +114,13 @@ class PostgresAuditSink:
         with connect(self._app, write=False) as conn:
             rows = conn.execute(
                 text(
-                    f"SELECT {_COLUMNS} FROM audit_events WHERE tenant_id = :tenant_id "  # noqa: S608 - fixed column list; values are bound parameters
-                    "AND correlation_id = :correlation_id ORDER BY chain_pos"
+                    """
+                    SELECT tenant_id, chain_pos, event_id, occurred_at, event_type,
+                        correlation_id, actor, target, outcome, detail, prev_hash, hash
+                    FROM audit_events
+                    WHERE tenant_id = :tenant_id AND correlation_id = :correlation_id
+                    ORDER BY chain_pos
+                    """
                 ),
                 {"tenant_id": tenant, "correlation_id": correlation_id},
             ).all()
@@ -124,8 +132,10 @@ class PostgresAuditSink:
         with connect(self._app, write=False) as conn:
             rows = conn.execute(
                 text(
-                    f"""
-                    SELECT {_COLUMNS} FROM audit_events
+                    """
+                    SELECT tenant_id, chain_pos, event_id, occurred_at, event_type,
+                        correlation_id, actor, target, outcome, detail, prev_hash, hash
+                    FROM audit_events
                     WHERE tenant_id = :tenant_id AND chain_pos > :after_pos
                       AND (CAST(:correlation_id AS text) IS NULL
                            OR correlation_id = :correlation_id)
@@ -133,7 +143,7 @@ class PostgresAuditSink:
                       AND (CAST(:since AS timestamptz) IS NULL OR occurred_at >= :since)
                     ORDER BY chain_pos
                     LIMIT :limit
-                    """  # noqa: S608 - fixed column list; values are bound
+                    """
                 ),
                 {
                     "tenant_id": tenant,
@@ -152,8 +162,13 @@ def read_chain(engine: Engine, tenant_id: UUID) -> list[ChainRecord]:
     with engine.connect() as conn:
         rows = conn.execute(
             text(
-                f"SELECT {_COLUMNS} FROM audit_events WHERE tenant_id = :tenant_id "  # noqa: S608 - fixed column list; values are bound parameters
-                "ORDER BY chain_pos"
+                """
+                SELECT tenant_id, chain_pos, event_id, occurred_at, event_type,
+                    correlation_id, actor, target, outcome, detail, prev_hash, hash
+                FROM audit_events
+                WHERE tenant_id = :tenant_id
+                ORDER BY chain_pos
+                """
             ),
             {"tenant_id": tenant_id},
         ).all()
