@@ -284,7 +284,7 @@ def test_static_analysis_detects_unpinned_requirements(
 
 
 @pytest.mark.parametrize("skill", sorted(WORKFLOW_SKILLS))
-def test_workflow_skill_is_adapted_to_trustdesk(skill: str) -> None:
+def test_workflow_skill_is_adapted_to_trustdesk(skill):
     meta, body = parse_frontmatter(SKILLS_DIR / skill / "SKILL.md")
     assert meta["name"] == skill
     assert len(meta["description"]) > 20
@@ -294,14 +294,14 @@ def test_workflow_skill_is_adapted_to_trustdesk(skill: str) -> None:
         assert (ROOT / ref).is_file(), f"{skill} references missing {ref}"
 
 
-def test_spec_template_has_security_section() -> None:
+def test_spec_template_has_security_section():
     template = SKILLS_DIR / "spec-creation" / "references" / "spec-template.md"
     text = template.read_text(encoding="utf-8")
     assert "## Security" in text
     assert text.index("## Design") < text.index("## Security") < text.index("## Tasks")
 
 
-def test_finding_verifier_is_read_only_and_used_by_orchestrator() -> None:
+def test_finding_verifier_is_read_only_and_used_by_orchestrator():
     meta, body = parse_frontmatter(AGENTS_DIR / "finding-verifier.md")
     assert meta["name"] == "finding-verifier"
     tools = {t.strip() for t in meta["tools"].split(",")}
@@ -314,6 +314,6 @@ def test_finding_verifier_is_read_only_and_used_by_orchestrator() -> None:
     assert "Stage 3b" in orchestrator
 
 
-def test_no_portable_pr_review_skill_competes_with_code_review() -> None:
+def test_no_portable_pr_review_skill_competes_with_code_review():
     """PR reviews go through /code-review so reports follow the standards and land in reports/."""
     assert not (SKILLS_DIR / "pr-review").exists()
