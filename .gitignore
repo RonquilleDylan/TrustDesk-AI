@@ -1,8 +1,13 @@
+secrets/
+.env
+.venv/
+venv/
 __pycache__/
 *.pyc
-.venv/
-.env
-.env.*
 .pytest_cache/
+.mypy_cache/
 .ruff_cache/
-reports/tool-output/
+*.egg-info/
+build/
+dist/
+node_modules/

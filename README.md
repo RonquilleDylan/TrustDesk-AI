@@ -1,11 +1,10 @@
-# TrustDesk-AI
+# TrustDesk AI
 
-Help-desk identity verification platform (FastAPI, Python 3.12), with a built-in
-AI code review agent.
+Help-desk identity verification and communication security platform (Louisiana Tech senior capstone).
 
-## AI code review
+Start here: `GETTING_STARTED.md`. Rules: `AGENTS.md`. Contract: `docs/openapi.yaml`. Decisions: `docs/adr/`.
 
-Run inside Claude Code from the repository root:
+Quick start:
 
 ```
 /code-review                                   # full review of current changes
