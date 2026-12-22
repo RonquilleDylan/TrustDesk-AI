@@ -1,0 +1,16 @@
+# A .semgrepignore replaces Semgrep's built-in ignore list, so its defaults are repeated here.
+node_modules/
+build/
+dist/
+vendor/
+.env/
+.venv/
+.tox/
+*.min.js
+test/
+tests/
+.semgrep
+.semgrep_logs/
+
+# Intentionally insecure seeded-defect fixtures for the AI review evals (evals/expected-findings.md).
+evals/fixtures/
