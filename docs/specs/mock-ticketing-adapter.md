@@ -58,7 +58,7 @@ Nothing; as-built.
 - Invariants touched: 2 (unmapped input is rejected), 3 (no cross-tenant cache).
 - Security-critical path: yes (adapters).
 - Threat model / ADR: ADR-0003.
-- Negative tests: `tests/test_webhook_ingestion.py::test_malformed_event_is_rejected_without_ticket_and_audited`, `test_nul_or_lone_surrogate_is_rejected_and_audited`, `test_mock_adapter_keeps_no_ticket_cache`. `MockTicketingAdapter` does not run `TicketingAdapterContract` (TEST-12); see `interface-freeze.md` T3.
+- Negative tests: `tests/test_webhook_ingestion.py::test_malformed_event_is_rejected_without_ticket_and_audited`, `test_nul_or_lone_surrogate_is_rejected_and_audited` (stopped by ingestion before `normalize()`, so the adapter's own control-character rule is untested), `test_mock_adapter_keeps_no_ticket_cache`. `MockTicketingAdapter` does not run `TicketingAdapterContract` (TEST-12); see `interface-freeze.md` T3.
 
 ## Tasks
 

@@ -43,7 +43,7 @@ S1-05 in the Sprint 1 plan (Winter 26-27, shared 2026-12-15). Backlog B-14. Depe
 | Element | Location | Role |
 |---------|----------|------|
 | Tenant context | `core/tenancy.py` | `TenantContext`, `require_context()` |
-| Repositories | `database/repositories.py` | Every statement filters on `tenant_id = :tenant_id` from the context |
+| Repositories | `database/repositories.py` | Every statement filters on `tenant_id = :tenant_id` from the context, except the two pre-context lookups `PostgresWebhookCredentialResolver.resolve` and `PostgresAgentDirectory.active_role`, which rely on RLS |
 | Keys | `core/keys.py` | Tenant-prefixed cache keys and queue messages; rejects unsafe resource IDs and namespaces |
 | Agent auth | `api/auth.py` | Tenant and agent from the token; role and enabled status from `agents` on each request |
 
@@ -60,7 +60,7 @@ Nothing; as-built.
 - Invariants touched: 3, 4.
 - Security-critical path: yes (tenancy, repositories, keys, authentication).
 - Threat model / ADR: ADR-0001, ADR-0003.
-- Negative tests: `tests/test_api.py::test_other_tenant_verification_is_404_like_unknown`, `test_other_tenant_cannot_cancel_or_authorize`, `test_other_tenant_audit_events_are_invisible`, `test_client_supplied_tenant_is_not_trusted`; `tests/integration/test_postgres.py::test_other_tenant_cannot_read_a_ticket`, `test_other_tenant_cannot_modify_a_verification`, `test_login_cannot_write_into_another_tenant`, `test_missing_context_runs_no_sql`; `tests/test_tenant_keys.py` (all). Real repositories do not run the shared contract suites (TEST-12); see `interface-freeze.md` T3.
+- Negative tests: `tests/test_api.py::test_other_tenant_verification_is_404_like_unknown`, `test_other_tenant_cannot_cancel_or_authorize`, `test_other_tenant_audit_events_are_invisible`, `test_client_supplied_tenant_is_not_trusted`; `tests/integration/test_postgres.py::test_other_tenant_cannot_read_a_ticket` (goes through the repository filter, so it does not prove the RLS layer), `test_other_tenant_cannot_modify_a_verification`, `test_login_cannot_write_into_another_tenant`, `test_missing_context_runs_no_sql`; `tests/test_tenant_keys.py` (all). Real repositories do not run the shared contract suites (TEST-12); see `interface-freeze.md` T3.
 
 ## Tasks
 

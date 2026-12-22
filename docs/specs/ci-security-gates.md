@@ -56,7 +56,7 @@ Nothing; as-built.
 - Invariants touched: 5 (secret scanning).
 - Security-critical path: yes (CI workflows, dependency manifests).
 - Threat model / ADR: not needed.
-- Negative tests: the `security` job failed on PR #31 and PR #32 for real findings (Semgrep `avoid-sqlalchemy-text`, fixture `subprocess-shell-true`), which shows AC5 and AC6 working. No committed test proves the secret scanner fires (AC8); see T4.
+- Negative tests: the `security` job failed on PR #31 for 13 real Semgrep `avoid-sqlalchemy-text` findings (fixed by PR #32), which shows AC5 and AC6 working. No committed test proves the secret scanner fires (AC8); see T4. The secret scan does not cover `tests/`: `.semgrepignore` repeats Semgrep's default ignore of `test/` and `tests/`, and Ruff's S105/S106 are off for `tests/**` (see the review report).
 
 ## Tasks
 
@@ -68,15 +68,15 @@ Nothing; as-built.
 - [x] **T2 - Security job**
   - Do: Run Semgrep at ERROR severity and pip-audit; a finding fails the job and is printed in the log.
   - Touches: `.github/workflows/ci.yml`
-  - Verify: the `security` check run on PR #32 (fails on the eval fixture finding, reports it).
+  - Verify: the `security` check run on PR #31 (fails on the `avoid-sqlalchemy-text` findings and reports each one).
   - Covers: AC5, AC6
-- [x] **T3 - Secret scanning**
+- [x] **T3 - Secret scanning** (partial: `tests/` is not scanned)
   - Do: Run Semgrep `p/secrets` with `--error`; the failed check notifies the PR author.
   - Touches: `.github/workflows/ci.yml`
   - Verify: the "secrets" step of the `security` job.
   - Covers: AC8, AC9
 - [ ] **T4 - (gap) Prove the secret scanner fires**
-  - Do: Add a deliberately fake, scanner-detectable secret under `evals/fixtures/` (excluded from the normal scan) and a CI step or test that runs `semgrep --config p/secrets` on it and expects a finding.
+  - Do: Add a deliberately fake, scanner-detectable secret under `evals/fixtures/` (excluded from the normal scan by `.semgrepignore` since PR #31) and a CI step or test that runs `semgrep --config p/secrets` on it and expects a finding.
   - Touches: `evals/fixtures/`, `.github/workflows/ci.yml`
   - Verify: the new step passes only when the scanner reports the fixture.
   - Covers: AC8

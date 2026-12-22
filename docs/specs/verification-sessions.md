@@ -15,7 +15,7 @@ replaced with the plan's wording (Open questions).
 ## Requirements
 
 **Reconstructed; not confirmed against the plan**
-- AC1 (ADR-0001 slice): Creating a session binds tenant, ticket, resolved identity, operation and requesting agent, and the session expires.
+- AC1 (ADR-0001 slice): Creating a session binds tenant, ticket, resolved identity, operation and requesting agent, and the session expires. (As built, the requesting agent is stored but not enforced: any agent in the tenant can cancel or authorize the session; see the review report.)
 - AC2 (ADR-0001 slice): A new session reports authorization blocked. The code returns status `created`; ADR-0001's slice says `pending` (Open questions).
 - AC3 (ADR-0001 slice): Status changes follow an allowed transition table enforced by the database; a session cannot become verified without evidence.
 - AC4 (cited in `core/verifications.py`): A mismatch between the ticket's claimed employee or operation and the agent's request returns 409 and needs explicit confirmation; it is audited.
@@ -27,7 +27,7 @@ replaced with the plan's wording (Open questions).
 | Decision | Why |
 |----------|-----|
 | Ticket claims are stored verbatim and never override the agent's request | ADR-0003 decision 6; a claim is not identity. |
-| Expiry is computed on read (`effective_status`) as well as persisted | A session cannot be used between expiry and the next write. |
+| Expiry is computed on read (`effective_status`) only; nothing persists `expired` in Sprint 1 | A session cannot be used after expiry even though its row still says `created`; the trigger checks `expires_at` before `verified`. |
 | Transition rules enforced by a database trigger | The API role cannot skip states even with a bug in Python. |
 | Session TTL 15 minutes | `DEFAULT_SESSION_TTL`. |
 

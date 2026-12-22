@@ -53,7 +53,7 @@ Nothing; as-built.
 
 ### Constraints
 
-- The seeded directory is the Sprint 1 lab directory; it has fewer records than the ~200 S1-16.2 asks for.
+- The seeded directory is the Sprint 1 lab directory: 200 identities for tenant 1 and 5 for tenant 2 (`database/seed/seed.sql`), which meets the ~200 that S1-16.2 asks for.
 
 ## Security
 

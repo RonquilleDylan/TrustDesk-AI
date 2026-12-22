@@ -50,16 +50,16 @@ Nothing; as-built.
 - Invariants touched: 2 (policy engine deny-by-default contract), 3 and 4 (tenant context first, cross-tenant is `NotFound`), 5 (`SecretProvider`).
 - Security-critical path: yes (tenancy, repositories, policy engine, secret provider).
 - Threat model / ADR: ADR-0001 (tenant model). No threat model yet (S1-15 not started).
-- Negative tests: cross-tenant `NotFound` in `TicketRepositoryContract` / `VerificationRepositoryContract` (TEST-13); deny-by-default over all inputs in `PolicyEngineContract` (TEST-15); invalid and escaping secret refs in `SecretProviderContract`. These run only against the fakes until T3 is done.
+- Negative tests: cross-tenant `NotFound` in `TicketRepositoryContract` / `VerificationRepositoryContract` (TEST-13); deny-by-default point checks in `PolicyEngineContract` (the exhaustive all-inputs loop is only in `TestAlwaysBlockedPolicyEngine`, and `Sprint1PolicyEngine` runs no contract; TEST-15 is not met); invalid and escaping secret refs in `SecretProviderContract`. These run only against the fakes until T3 is done.
 
 ## Tasks
 
-- [x] **T1 - Freeze the interfaces**
+- [x] **T1 - Freeze the interfaces** (partial: five more Protocols live outside `core/interfaces.py`; see the review report)
   - Do: Define every shared interface with its tenant-context and `NotFound` rules in docstrings.
   - Touches: `core/interfaces.py`, `core/models.py`, `core/tenancy.py`
   - Verify: `mypy` (strict) passes; `tests/test_core_units.py::test_tenant_context_requires_correlation_id`
   - Covers: AC1
-- [x] **T2 - Fakes and contract suites**
+- [x] **T2 - Fakes and contract suites** (partial: `WebhookCredentialResolver` and the extra Protocols have fakes but no contract suite)
   - Do: Write an in-memory fake and a contract suite per interface, and bind each fake to its suite.
   - Touches: `tests/fakes.py`, `tests/contracts/`, `tests/test_interface_contracts.py`
   - Verify: `pytest -q tests/test_interface_contracts.py`

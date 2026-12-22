@@ -32,7 +32,7 @@ S1-06 in the Sprint 1 plan (Winter 26-27, shared 2026-12-15). Backlog B-15. Depe
 | Decision | Why |
 |----------|-----|
 | Hashes, chain position and previous hash are assigned in the database by trigger under a per-tenant advisory lock | ADR-0003 decision 3: the API cannot forge a hash, and concurrent writers serialize (AC7). |
-| State change and its event commit in one transaction through `append_audit_event()` | ADR-0003, ADR-0004: no state change without its event (invariant 6); allowlisted event types only. |
+| State change and its event commit in one transaction through `append_audit_event()` | ADR-0003, ADR-0004: no state change without its event (invariant 6); allowlisted event types only on this path. The audit login's direct INSERT (`audit/postgres.py`) is not allowlisted; see the review report. |
 | Correlation ID is always server-generated | ADR-0003 (review CR-007): a client-sent ID is echoed as an untrusted trace field, never audited. |
 | Detail is redacted, then normalized before hashing | Python and PostgreSQL hash identical bytes, so `audit/chain.py` can verify offline. |
 
@@ -73,7 +73,7 @@ Nothing; as-built.
 - [x] **T2 - Database hash chain and verifier**
   - Do: Assign hashes by trigger, reproduce the canonical form in Python and verify chains with the CLI.
   - Touches: `database/migrations/`, `audit/chain.py`, `scripts/verify_audit_chain.py`
-  - Verify: `tests/test_audit_chain.py`; `tests/integration/test_postgres.py::test_database_hashes_verify_in_python`, `test_verification_cli_reports_valid_chain`
+  - Verify: `tests/test_audit_chain.py`; `tests/integration/test_postgres.py::test_database_hashes_verify_in_python`, `test_verification_cli_reports_valid_chain` (the CLI's INVALID path and an empty chain, which reports VALID, are untested)
   - Covers: AC4, AC5, AC6
 - [x] **T3 - Concurrent writers**
   - Do: Serialize appends per tenant with an advisory lock inside the trigger.

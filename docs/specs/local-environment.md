@@ -40,7 +40,7 @@ S1-02 in the Sprint 1 plan (Winter 26-27, shared 2026-12-15). Backlog B-16. Depe
 
 | Element | Location | Role |
 |---------|----------|------|
-| Compose stack | `docker-compose.yml` | Services `db` (PostgreSQL 16), `redis`, `migrate`, `seed`, `api`; secrets `db_owner_password`, `db_app_password`, `db_audit_password`, `redis_password`, `agent_token_key` |
+| Compose stack | `docker-compose.yml` | Services `db` (PostgreSQL 16), `redis`, `migrate`, `seed`, `api`; secrets `db_owner_password`, `db_app_password`, `db_audit_password`, `redis_password`, `agent_token_key`, `webhook_generic_rest_t1` |
 | API image | `infrastructure/docker/api.Dockerfile` | Builds the FastAPI service |
 | DB init hook | `infrastructure/postgres/10-app-role.sh` | Creates the tenant-bound login roles on an empty data directory |
 | Seed | `database/seed/seed.sql` | Fictional tenant, agents, directory identities, webhook credential, policy version 1; every insert is `ON CONFLICT DO NOTHING` |
@@ -59,7 +59,7 @@ Nothing; as-built.
 
 ## Security
 
-- Invariants touched: 5 (no secrets in the repository: generated, git-ignored secret files read through `SecretProvider`).
+- Invariants touched: 5 (no secrets in the repository: generated, git-ignored secret files read through `SecretProvider` by the `api` service; the `migrate` service reads `DB_OWNER_PASSWORD_FILE` directly).
 - Security-critical path: yes (compose file, Dockerfile, init hook).
 - Threat model / ADR: not needed (development-only stack).
 - Negative tests: `tests/test_repo_and_contract.py::test_compose_does_not_configure_a_shared_webhook_secret`; CI `security` job runs `semgrep --config p/secrets` (S1-03).
