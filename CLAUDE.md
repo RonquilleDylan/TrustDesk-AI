@@ -73,7 +73,7 @@ Read by the `code-changes` and `spec-creation` skills (and `/code-review` for PR
 until the team confirms; a line marked "ask" means the skill asks the user and suggests recording the answer here.
 - Coding standard: `standards/` (tool output wins over the written standard; the written standard wins over file style).
 - Git host / tracker: GitHub (`gh api` REST) / no tracker connected: sprint stories `S1-xx` are pasted from the sprint plan.
-- Default PR target branch: ask (review system changes have gone to `main`; scaffold work to `trustdesk-scaffold`).
+- Default PR target branch: `main`.
 - Specs: `docs/specs/{feature-slug}.md`, required for every story that touches a security-critical path (`standards/review-process.md`) or is larger than about a day.
 - Review reports: `reports/review-YYYY-MM-DD-<short-sha>.md` only; no personal review-notes folder.
 - Commits: Claude commits only on its own `claude/*` branch when asked, never pushes to `main` or `trustdesk-scaffold`, never merges, approves or force-pushes.
