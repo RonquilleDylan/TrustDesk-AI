@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -35,12 +36,12 @@ READ_ONLY_TOOLS = {"Read", "Grep", "Glob"}
 WORKFLOW_SKILLS = {"code-changes", "spec-creation"}
 
 
-def parse_frontmatter(path: Path) -> tuple[dict, str]:
+def parse_frontmatter(path: Path) -> tuple[dict[str, Any], str]:
     """Parse simple YAML frontmatter (scalars and one-level lists) without dependencies."""
     text = path.read_text(encoding="utf-8")
     match = re.match(r"^---\n(.*?)\n---\n(.*)$", text, re.DOTALL)
     assert match, f"{path} has no frontmatter"
-    meta: dict = {}
+    meta: dict[str, Any] = {}
     current_list_key = None
     for line in match.group(1).splitlines():
         if line.startswith("  - ") and current_list_key:
@@ -57,13 +58,13 @@ def parse_frontmatter(path: Path) -> tuple[dict, str]:
     return meta, match.group(2)
 
 
-def test_expected_skills_exist():
+def test_expected_skills_exist() -> None:
     found = {p.parent.name for p in SKILLS_DIR.glob("*/SKILL.md")}
     assert found >= EXPECTED_SKILLS
 
 
 @pytest.mark.parametrize("skill", sorted(EXPECTED_SKILLS))
-def test_skill_frontmatter(skill):
+def test_skill_frontmatter(skill: str) -> None:
     meta, body = parse_frontmatter(SKILLS_DIR / skill / "SKILL.md")
     assert meta["name"] == skill
     assert len(meta["description"]) > 20
@@ -71,13 +72,13 @@ def test_skill_frontmatter(skill):
 
 
 @pytest.mark.parametrize("skill", sorted(EXPECTED_SKILLS))
-def test_skill_references_existing_standards(skill):
+def test_skill_references_existing_standards(skill: str) -> None:
     _, body = parse_frontmatter(SKILLS_DIR / skill / "SKILL.md")
     for ref in re.findall(r"standards/[\w-]+\.md", body):
         assert (ROOT / ref).is_file(), f"{skill} references missing {ref}"
 
 
-def test_orchestrator_is_user_invoked_only():
+def test_orchestrator_is_user_invoked_only() -> None:
     meta, body = parse_frontmatter(SKILLS_DIR / "code-review" / "SKILL.md")
     assert meta.get("disable-model-invocation") == "true"
     assert "templates/review-report.md" in body
@@ -86,7 +87,7 @@ def test_orchestrator_is_user_invoked_only():
 
 
 @pytest.mark.parametrize("agent", sorted(EXPECTED_AGENTS))
-def test_agent_is_read_only_and_uses_existing_skill(agent):
+def test_agent_is_read_only_and_uses_existing_skill(agent: str) -> None:
     meta, body = parse_frontmatter(AGENTS_DIR / f"{agent}.md")
     assert meta["name"] == agent
     tools = {t.strip() for t in meta["tools"].split(",")}
@@ -97,7 +98,7 @@ def test_agent_is_read_only_and_uses_existing_skill(agent):
     assert "Do not modify files" in body
 
 
-def test_standards_have_status():
+def test_standards_have_status() -> None:
     for name in [
         "coding-conventions.md",
         "security-standards.md",
@@ -111,7 +112,7 @@ def test_standards_have_status():
         assert re.search(r"^Status: (PROPOSED|APPROVED)", text, re.MULTILINE), name
 
 
-def test_report_template_sections():
+def test_report_template_sections() -> None:
     text = (ROOT / "templates" / "review-report.md").read_text(encoding="utf-8")
     for section in [
         "## Executive Summary",
@@ -145,7 +146,7 @@ def test_report_template_sections():
         assert section in text, section
 
 
-def test_settings_keep_review_read_only():
+def test_settings_keep_review_read_only() -> None:
     settings = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))
     perms = settings["permissions"]
     allowed_writes = [r for r in perms["allow"] if r.startswith(("Write(", "Edit("))]
@@ -154,7 +155,7 @@ def test_settings_keep_review_read_only():
     assert any(r.startswith("Bash(pytest") for r in perms["ask"])
 
 
-def test_eval_fixture_line_numbers_match_expectations():
+def test_eval_fixture_line_numbers_match_expectations() -> None:
     lines = (ROOT / "evals" / "fixtures" / "verification_service.py").read_text().splitlines()
     assert "WEBHOOK_SECRET =" in lines[12]
     assert "debug=True" in lines[14]
@@ -184,7 +185,7 @@ def defined_rule_ids() -> set[str]:
     return ids
 
 
-def test_rule_ids_are_unique():
+def test_rule_ids_are_unique() -> None:
     seen: dict[str, str] = {}
     for path in (ROOT / "standards").glob("*.md"):
         for line in path.read_text(encoding="utf-8").splitlines():
@@ -195,7 +196,7 @@ def test_rule_ids_are_unique():
                 seen[rule] = path.name
 
 
-def test_referenced_rule_ids_exist():
+def test_referenced_rule_ids_exist() -> None:
     defined = defined_rule_ids()
     sources = [
         *SKILLS_DIR.glob("*/SKILL.md"),
@@ -214,7 +215,7 @@ def test_referenced_rule_ids_exist():
     assert not missing, sorted(missing)
 
 
-def test_research_citations_exist():
+def test_research_citations_exist() -> None:
     research = (ROOT / "docs" / "research" / "code-review-research.md").read_text(encoding="utf-8")
     items = set(re.findall(r"\*\*(\d+\.\d+)", research))
     for path in (ROOT / "standards").glob("*.md"):
@@ -224,13 +225,13 @@ def test_research_citations_exist():
                 assert cite in items, f"{path.name} cites R{cite}, not in research file"
 
 
-def test_pr_template_covers_ai_disclosure_and_tiers():
+def test_pr_template_covers_ai_disclosure_and_tiers() -> None:
     text = (ROOT / ".github" / "pull_request_template.md").read_text(encoding="utf-8")
     for needle in ["AI assistance", "Security-critical", "AIGEN-11", "PROC-15", "ADR-R2"]:
         assert needle in text, needle
 
 
-def test_ci_examples_pin_actions_to_commit_sha():
+def test_ci_examples_pin_actions_to_commit_sha() -> None:
     """SEC-D10: every third-party action in the CI examples is pinned to a full commit SHA."""
     for path in sorted((ROOT / "docs").glob("ci*.yml")):
         for line in path.read_text(encoding="utf-8").splitlines():
@@ -242,7 +243,7 @@ def test_ci_examples_pin_actions_to_commit_sha():
 SCRIPT = ROOT / "scripts" / "run_static_analysis.sh"
 
 
-def test_static_analysis_pip_audit_never_resolves():
+def test_static_analysis_pip_audit_never_resolves() -> None:
     """SEC-D5: review tooling audits pinned files without pip, so no package code runs."""
     calls = [
         line
@@ -264,7 +265,9 @@ def test_static_analysis_pip_audit_never_resolves():
         ("webauthn-helperz  # == in a comment does not count\n", False),
     ],
 )
-def test_static_analysis_detects_unpinned_requirements(tmp_path, content, pinned):
+def test_static_analysis_detects_unpinned_requirements(
+    tmp_path: Path, content: str, pinned: bool
+) -> None:
     req = tmp_path / "requirements.txt"
     req.write_text(content, encoding="utf-8")
     script = SCRIPT.read_text(encoding="utf-8")
@@ -281,7 +284,7 @@ def test_static_analysis_detects_unpinned_requirements(tmp_path, content, pinned
 
 
 @pytest.mark.parametrize("skill", sorted(WORKFLOW_SKILLS))
-def test_workflow_skill_is_adapted_to_trustdesk(skill):
+def test_workflow_skill_is_adapted_to_trustdesk(skill: str) -> None:
     meta, body = parse_frontmatter(SKILLS_DIR / skill / "SKILL.md")
     assert meta["name"] == skill
     assert len(meta["description"]) > 20
@@ -291,14 +294,14 @@ def test_workflow_skill_is_adapted_to_trustdesk(skill):
         assert (ROOT / ref).is_file(), f"{skill} references missing {ref}"
 
 
-def test_spec_template_has_security_section():
+def test_spec_template_has_security_section() -> None:
     template = SKILLS_DIR / "spec-creation" / "references" / "spec-template.md"
     text = template.read_text(encoding="utf-8")
     assert "## Security" in text
     assert text.index("## Design") < text.index("## Security") < text.index("## Tasks")
 
 
-def test_finding_verifier_is_read_only_and_used_by_orchestrator():
+def test_finding_verifier_is_read_only_and_used_by_orchestrator() -> None:
     meta, body = parse_frontmatter(AGENTS_DIR / "finding-verifier.md")
     assert meta["name"] == "finding-verifier"
     tools = {t.strip() for t in meta["tools"].split(",")}
@@ -311,6 +314,6 @@ def test_finding_verifier_is_read_only_and_used_by_orchestrator():
     assert "Stage 3b" in orchestrator
 
 
-def test_no_portable_pr_review_skill_competes_with_code_review():
+def test_no_portable_pr_review_skill_competes_with_code_review() -> None:
     """PR reviews go through /code-review so reports follow the standards and land in reports/."""
     assert not (SKILLS_DIR / "pr-review").exists()
